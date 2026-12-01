@@ -47,6 +47,41 @@
             <groupId>io.github.yuku123</groupId>
             <artifactId>z-util-parser-json</artifactId>
         </dependency>
+        <!--
+          服务定义域(servicehub)的持久化底座. 版本由 parent 链地板下发(z-boot-parent:1.2.6 的
+          mybatis-plus.version=3.5.7, 与 z-kb/z-memory 同一格), 本仓不写死.
+          ★ <optional>true</optional>: 依赖不传递. mybatis 全家桶会把 spring-jdbc 带上classpath,
+            Boot 的 DataSourceAutoConfiguration 一旦见到它就真建 DataSource bean —— 没配
+            spring.datasource 的宿主(如 z-mcp-server 的纯进程)启动直接报
+            "Failed to configure a DataSource"。库件只编译期用这些注解/Mapper API,
+            运行期由**启用服务定义域的宿主自己**携带 mybatis-plus(随宿主 jdbc/datasource starter
+            一起), ZMcpServiceHubAutoConfiguration 的 @ConditionalOnClass 守住缺席情形.
+          exclusion 与 z-kb/z-memory 同款(地板那条 starter-logging 带 <exclusions>*:*</exclusions>,
+          库件不替宿主选日志实现); spring-boot-starter-jdbc 一并排掉: 连接池与 spring-jdbc
+          归宿主的 datasource infra, 库件不越权代选.
+        -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+            <optional>true</optional>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-jdbc</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- servicehub 的 @Transactional / TransactionSynchronizationManager 需要 spring-tx.
+             本体极轻且不携带任何自动配置(DataSourceTransactionManager 归 spring-jdbc 那侧),
+             不加 optional: 版本由 spring-boot-dependencies 下发. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-tx</artifactId>
+        </dependency>
         <!-- 主源码已零 Jackson。这条只在测试期留着, 而且是**故意**留的:
              测试用例拿 Jackson 读回服务端写出的 JSON-RPC 信封, 于是 WireContractTest 钉的那批
              字面量是由一个与生产序列化器不同的解析器判定的 —— 若 z-util 把 {"a":1} 写成
@@ -72,6 +107,18 @@
             <groupId>io.github.yuku123</groupId>
             <artifactId>z-meta-api</artifactId>
             <version>${z-meta.version}</version>
+        </dependency>
+        <!-- 服务定义域测试用: mapper 用 Mockito mock(版本由 spring-boot-dependencies 下发),
+             与 z-kb/z-memory 的测试写法同口径. -->
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

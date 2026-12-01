@@ -1,0 +1,94 @@
+package com.zifang.z.mcp.core.servicehub;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 服务定义域运行参数 {@code z.mcp.service-hub.*}。
+ *
+ * <p>与 future-brain future-mcp-hub 的 McpHubProperties 同构，两点差异：
+ * 密钥缺省给一把<strong>仅限开发</strong>的固定密钥（移植目标是"没有配置也能把域跑起来"，
+ * 生产必须显式覆盖）；没有多实例周期对账（z-mcp 单进程语义，重启重建走 ApplicationRunner）。
+ */
+@ConfigurationProperties(prefix = "z.mcp.service-hub")
+public class ServiceHubProperties {
+
+    /**
+     * 开发缺省密钥的原文（32 字节，AES-256）。<strong>仅限开发</strong>：
+     * 生产环境必须用 z.mcp.service-hub.cookie-key 覆盖为独立随机密钥。
+     */
+    static final String DEV_KEY_MATERIAL = "zmcp-service-hub-development-key";
+
+    /**
+     * 当前 Cookie 加密密钥（AES-256，Base64 编码的 32 字节密钥）。
+     * 缺省 = 开发固定密钥，仅限开发环境。
+     */
+    private String cookieKey = java.util.Base64.getEncoder()
+            .encodeToString(DEV_KEY_MATERIAL.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    /** 当前密钥版本号，写入新密文。 */
+    private String cookieKeyVersion = "1";
+
+    /** 历史版本密钥，用于解密旧密文。 */
+    private Map<String, String> previousCookieKeys = new LinkedHashMap<String, String>();
+
+    /** 上游连接超时毫秒。 */
+    private int upstreamConnectTimeoutMillis = 10_000;
+
+    /** 上游读超时毫秒。 */
+    private int upstreamReadTimeoutMillis = 30_000;
+
+    /** 上游响应正文读取上限字节，超出截断。 */
+    private int upstreamMaxResponseBytes = 2_000_000;
+
+    public String getCookieKey() {
+        return cookieKey;
+    }
+
+    public void setCookieKey(String cookieKey) {
+        this.cookieKey = cookieKey;
+    }
+
+    public String getCookieKeyVersion() {
+        return cookieKeyVersion;
+    }
+
+    public void setCookieKeyVersion(String cookieKeyVersion) {
+        this.cookieKeyVersion = cookieKeyVersion;
+    }
+
+    public Map<String, String> getPreviousCookieKeys() {
+        return previousCookieKeys;
+    }
+
+    public void setPreviousCookieKeys(Map<String, String> previousCookieKeys) {
+        this.previousCookieKeys = previousCookieKeys == null
+                ? new LinkedHashMap<String, String>() : previousCookieKeys;
+    }
+
+    public int getUpstreamConnectTimeoutMillis() {
+        return upstreamConnectTimeoutMillis;
+    }
+
+    public void setUpstreamConnectTimeoutMillis(int upstreamConnectTimeoutMillis) {
+        this.upstreamConnectTimeoutMillis = upstreamConnectTimeoutMillis;
+    }
+
+    public int getUpstreamReadTimeoutMillis() {
+        return upstreamReadTimeoutMillis;
+    }
+
+    public void setUpstreamReadTimeoutMillis(int upstreamReadTimeoutMillis) {
+        this.upstreamReadTimeoutMillis = upstreamReadTimeoutMillis;
+    }
+
+    public int getUpstreamMaxResponseBytes() {
+        return upstreamMaxResponseBytes;
+    }
+
+    public void setUpstreamMaxResponseBytes(int upstreamMaxResponseBytes) {
+        this.upstreamMaxResponseBytes = upstreamMaxResponseBytes;
+    }
+}

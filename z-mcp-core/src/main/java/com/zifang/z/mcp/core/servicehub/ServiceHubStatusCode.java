@@ -1,0 +1,52 @@
+package com.zifang.z.mcp.core.servicehub;
+
+/**
+ * 服务定义域业务错误号段与文案（移植自 future-brain McpHubStatusCode，
+ * 号段 54xxx 保持一致）。错误不携带上游地址、凭据或密文。
+ *
+ * <p>z-mcp-core 不依赖 z-util-core（仓的依赖面纪律），所以这里自带 code+message，
+ * 由 z-mcp-starter 的控制器映射到 {@code Result.fail} 信封。
+ */
+public enum ServiceHubStatusCode {
+
+    /** 参数不合法 */
+    PARAM_INVALID(54_001, "MCP 服务参数不合法"),
+    /** 服务不存在或不属于当前租户 */
+    NOT_FOUND(54_002, "MCP 服务不存在"),
+    /** 编码已存在 */
+    CODE_EXISTS(54_003, "MCP 服务编码已存在"),
+    /** 工具名冲突 */
+    TOOL_NAME_CONFLICT(54_004, "MCP 工具名与现有工具冲突：%s"),
+    /** 配置不合法 */
+    CONFIG_INVALID(54_005, "MCP 服务配置不合法：%s"),
+    /** Cookie 密钥缺失或无法解密 */
+    CREDENTIAL_UNAVAILABLE(54_006, "MCP Cookie 密钥未配置、版本不匹配或无法解密"),
+    /** 尚未发布或快照为空 */
+    NOT_PUBLISHED(54_008, "MCP 服务尚未发布或快照为空");
+
+    private final int code;
+    private final String message;
+
+    ServiceHubStatusCode(int code, String message) {
+        this.code = code;
+        this.message = message;
+    }
+
+    public int getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    /** 无参失败。 */
+    public ServiceHubException fail() {
+        return new ServiceHubException(code, message);
+    }
+
+    /** 带 %s 占位实参的失败（文案在抛出点定型，便于日志与前端直读）。 */
+    public ServiceHubException fail(Object... params) {
+        return new ServiceHubException(code, String.format(message, params));
+    }
+}

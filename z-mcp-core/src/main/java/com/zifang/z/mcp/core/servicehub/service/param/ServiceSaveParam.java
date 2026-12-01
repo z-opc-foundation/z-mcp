@@ -1,0 +1,170 @@
+package com.zifang.z.mcp.core.servicehub.service.param;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * MCP 服务保存参数（与前端契约逐字段对齐：{code,name,description,baseUrl,cookie,tools,create}）；
+ * cookie 为输入明文，任何查询/返回路径不携带。
+ */
+public class ServiceSaveParam {
+
+    /** 服务业务编码；新建必填，更新时忽略（以定位码为准） */
+    private String code;
+    private String name;
+    private String description;
+    /** 上游 HTTP 基址 */
+    private String baseUrl;
+    /** 上游 Cookie 明文；空/null 表示保持原值 */
+    private String cookie;
+    private List<ToolParam> tools;
+
+    public String getCode() {
+        return code;
+    }
+
+    public void setCode(String code) {
+        this.code = code;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    public void setBaseUrl(String baseUrl) {
+        this.baseUrl = baseUrl;
+    }
+
+    public String getCookie() {
+        return cookie;
+    }
+
+    public void setCookie(String cookie) {
+        this.cookie = cookie;
+    }
+
+    public List<ToolParam> getTools() {
+        return tools;
+    }
+
+    public void setTools(List<ToolParam> tools) {
+        this.tools = tools;
+    }
+
+    /** 服务下一条 HTTP 接口包装定义。 */
+    public static class ToolParam {
+        private String name;
+        private String description;
+        /** 参数 JSON Schema（object 根，支持嵌套）；原始 Map，形态交给校验器裁决 */
+        private Map<String, Object> schema;
+        private String method;
+        private String path;
+        /** query 参数模板：key -> "{占位}"；原始 Map，值必须是文本 */
+        private Map<String, Object> query;
+        /** header 模板：key -> "{占位}"；原始 Map，值必须是文本 */
+        private Map<String, Object> headers;
+        /** 请求体模板，任意 JSON 结构 */
+        private Object body;
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public String getDescription() {
+            return description;
+        }
+
+        public void setDescription(String description) {
+            this.description = description;
+        }
+
+        public Map<String, Object> getSchema() {
+            return schema;
+        }
+
+        public void setSchema(Map<String, Object> schema) {
+            this.schema = schema;
+        }
+
+        public String getMethod() {
+            return method;
+        }
+
+        public void setMethod(String method) {
+            this.method = method;
+        }
+
+        public String getPath() {
+            return path;
+        }
+
+        public void setPath(String path) {
+            this.path = path;
+        }
+
+        public Map<String, Object> getQuery() {
+            return query;
+        }
+
+        public void setQuery(Map<String, Object> query) {
+            this.query = query;
+        }
+
+        public Map<String, Object> getHeaders() {
+            return headers;
+        }
+
+        public void setHeaders(Map<String, Object> headers) {
+            this.headers = headers;
+        }
+
+        public Object getBody() {
+            return body;
+        }
+
+        public void setBody(Object body) {
+            this.body = body;
+        }
+    }
+
+    /** 便捷构造：测试与内部装配用。 */
+    public static ToolParam tool(String name, String description,
+                                 Map<String, Object> schema, String method, String path) {
+        ToolParam tool = new ToolParam();
+        tool.setName(name);
+        tool.setDescription(description);
+        tool.setSchema(schema);
+        tool.setMethod(method);
+        tool.setPath(path);
+        return tool;
+    }
+
+    public static List<ToolParam> tools(ToolParam... items) {
+        List<ToolParam> list = new ArrayList<ToolParam>();
+        for (ToolParam item : items) {
+            list.add(item);
+        }
+        return list;
+    }
+}

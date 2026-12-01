@@ -67,6 +67,32 @@
             <artifactId>z-mcp-admin</artifactId>
         </dependency>
 
+        <!--
+          服务定义域自动装配(ZMcpServiceHubAutoConfiguration)编译期引用 mybatis-plus 的
+          MybatisPlusAutoConfiguration / MybatisPlusInterceptor / PaginationInnerInterceptor
+          与 mybatis-spring 的 @MapperScan. **provided**: 编译本模块够用, 但不传递 ——
+          z-mcp-server(依赖本模块)的运行时 classpath 不能出现 mybatis/spring-jdbc,
+          否则 Boot 的 DataSourceAutoConfiguration 会在没配 spring.datasource 的纯进程上
+          强建 DataSource 并启动失败. 运行期由启用服务定义域的宿主自己声明 mybatis-plus
+          (版本 z-boot-parent DM 钉 3.5.7); 缺席时自动装配被 @ConditionalOnClass(name=...)
+          短路, 服务定义域整体不装配.
+        -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+            <scope>provided</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-jdbc</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
