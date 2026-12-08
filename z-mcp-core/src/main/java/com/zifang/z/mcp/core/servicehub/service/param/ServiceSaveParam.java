@@ -5,8 +5,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * MCP 服务保存参数（与前端契约逐字段对齐：{code,name,description,baseUrl,cookie,tools,create}）；
- * cookie 为输入明文，任何查询/返回路径不携带。
+ * MCP 服务保存参数（与前端契约逐字段对齐：{code,name,description,baseUrl,authType,
+ * cookie,accountNo,password,ak,clearCredential,tools,create}）；
+ * 凭据字段为输入明文，任何查询/返回路径不携带。
  */
 public class ServiceSaveParam {
 
@@ -16,9 +17,59 @@ public class ServiceSaveParam {
     private String description;
     /** 上游 HTTP 基址 */
     private String baseUrl;
-    /** 上游 Cookie 明文；空/null 表示保持原值 */
+    /** 上游鉴权方式：none/cookie/password/ak；空=按历史 cookie 语义兼容 */
+    private String authType;
+    /** 上游 Cookie 明文（authType=cookie）；空/null 表示保持原值 */
     private String cookie;
+    /** 上游账号（authType=password） */
+    private String accountNo;
+    /** 上游密码明文（authType=password） */
+    private String password;
+    /** 上游 AK 明文（authType=ak），以 X-Z-AK 头注入 */
+    private String ak;
+    /** 置 true 时清空已存凭据（三密文列写 NULL），与"给了新凭据"互斥 */
+    private boolean clearCredential;
     private List<ToolParam> tools;
+
+    public String getAuthType() {
+        return authType;
+    }
+
+    public void setAuthType(String authType) {
+        this.authType = authType;
+    }
+
+    public String getAccountNo() {
+        return accountNo;
+    }
+
+    public void setAccountNo(String accountNo) {
+        this.accountNo = accountNo;
+    }
+
+    public String getPassword() {
+        return password;
+    }
+
+    public void setPassword(String password) {
+        this.password = password;
+    }
+
+    public String getAk() {
+        return ak;
+    }
+
+    public void setAk(String ak) {
+        this.ak = ak;
+    }
+
+    public boolean isClearCredential() {
+        return clearCredential;
+    }
+
+    public void setClearCredential(boolean clearCredential) {
+        this.clearCredential = clearCredential;
+    }
 
     public String getCode() {
         return code;

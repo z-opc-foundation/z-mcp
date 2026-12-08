@@ -3,6 +3,7 @@ package com.zifang.z.mcp.starter.servicehub;
 import com.zifang.util.core.meta.Result;
 import com.zifang.z.mcp.core.servicehub.ServiceHubException;
 import com.zifang.z.mcp.core.servicehub.service.McpServiceHubService;
+import com.zifang.z.mcp.core.servicehub.service.McpTryCallService;
 import com.zifang.z.mcp.core.servicehub.service.info.DebugInfo;
 import com.zifang.z.mcp.core.servicehub.service.info.ServiceInfo;
 import com.zifang.z.mcp.core.servicehub.service.info.ServicePage;
@@ -10,6 +11,7 @@ import com.zifang.z.mcp.core.servicehub.service.param.ServiceSaveParam;
 import com.zifang.util.core.meta.StatusCode;
 import com.zifang.util.core.meta.page.PageResult;
 import com.zifang.z.meta.api.annotation.BizApi;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -36,9 +38,11 @@ public class McpServiceController {
     static final String DEFAULT_ACTOR = "system";
 
     private final McpServiceHubService service;
+    private final McpTryCallService tryCallService;
 
-    public McpServiceController(McpServiceHubService service) {
+    public McpServiceController(McpServiceHubService service, McpTryCallService tryCallService) {
         this.service = service;
+        this.tryCallService = tryCallService;
     }
 
     /** 服务分页清单：{current,size,keyword,status} → {records,total}。 */
@@ -113,6 +117,32 @@ public class McpServiceController {
                 request.getArguments(), tenantOf(tenant)));
     }
 
+    /** 草稿调试：新建服务未保存时，用表单当前配置（含表单明文凭据）真实试调上游。 */
+    @PostMapping("/api/mcp/v1/service/debug-draft")
+    @BizApi(summary = "草稿调试工具", description = "新建服务保存前用表单配置与表单凭据真实试调上游", tags = {"z-mcp"})
+    public Result<DebugInfo> debugDraft(@RequestBody DebugDraftRequest request) {
+        return Result.success(service.debugDraft(toParam(request), request.getToolName(),
+                request.getArguments()));
+    }
+
+    /**
+     * 在线试调：以本人 AK 身份向本进程 MCP 客户端门面真实发起一次 tools/call。
+     * AK 明文只进内存与请求头；原始状态码与截断正文原样返回，401 即 AK 无效。
+     */
+    @PostMapping("/api/mcp/v1/service/try-call")
+    @BizApi(summary = "在线试调", description = "用本人 AK 向 MCP 客户端门面真实试调一次工具", tags = {"z-mcp"})
+    public Result<DebugInfo> tryCall(@RequestBody TryCallRequest request,
+                                     HttpServletRequest servlet,
+                                     @RequestHeader(value = "X-Tenant-Code", required = false) String tenant,
+                                     @RequestHeader(value = "X-User-Id", required = false) String actor) {
+        String endpoint = "http://127.0.0.1:" + servlet.getLocalPort()
+                + McpClientController.CLIENT_PATH;
+        return Result.success(tryCallService.tryCall(tenantOf(tenant), actorOf(actor),
+                request == null || request.getAkId() == null ? -1L : request.getAkId(),
+                request == null ? null : request.getToolName(),
+                request == null ? null : request.getArguments(), endpoint));
+    }
+
     // -------------------------------------------------------------- 错误映射
 
     /** 业务失败：54xxx 号段错误码 + 中文文案进 Result 信封。 */
@@ -145,7 +175,12 @@ public class McpServiceController {
         param.setName(request.getName());
         param.setDescription(request.getDescription());
         param.setBaseUrl(request.getBaseUrl());
+        param.setAuthType(request.getAuthType());
         param.setCookie(request.getCookie());
+        param.setAccountNo(request.getAccountNo());
+        param.setPassword(request.getPassword());
+        param.setAk(request.getAk());
+        param.setClearCredential(request.isClearCredential());
         List<ServiceSaveParam.ToolParam> tools = new ArrayList<ServiceSaveParam.ToolParam>();
         if (request.getTools() != null) {
             for (ToolItem item : request.getTools()) {
@@ -232,10 +267,60 @@ public class McpServiceController {
         private String name;
         private String description;
         private String baseUrl;
+        /** 鉴权方式：NONE/COOKIE/PASSWORD/AK；缺省按凭据字段自动判别 */
+        private String authType;
         /** 上游 Cookie 明文；空表示保持原值 */
         private String cookie;
+        /** 账号（PASSWORD 模式） */
+        private String accountNo;
+        /** 密码明文（PASSWORD 模式）；只进加密列与内存 */
+        private String password;
+        /** 上游 AK 明文（AK 模式）；只进加密列与内存 */
+        private String ak;
+        /** true=清空已存凭据并把鉴权方式切为 NONE */
+        private boolean clearCredential;
         private boolean create;
         private List<ToolItem> tools;
+
+        public String getAuthType() {
+            return authType;
+        }
+
+        public void setAuthType(String authType) {
+            this.authType = authType;
+        }
+
+        public String getAccountNo() {
+            return accountNo;
+        }
+
+        public void setAccountNo(String accountNo) {
+            this.accountNo = accountNo;
+        }
+
+        public String getPassword() {
+            return password;
+        }
+
+        public void setPassword(String password) {
+            this.password = password;
+        }
+
+        public String getAk() {
+            return ak;
+        }
+
+        public void setAk(String ak) {
+            this.ak = ak;
+        }
+
+        public boolean isClearCredential() {
+            return clearCredential;
+        }
+
+        public void setClearCredential(boolean clearCredential) {
+            this.clearCredential = clearCredential;
+        }
 
         public String getCode() {
             return code;
@@ -383,6 +468,59 @@ public class McpServiceController {
 
         public void setCode(String code) {
             this.code = code;
+        }
+
+        public String getToolName() {
+            return toolName;
+        }
+
+        public void setToolName(String toolName) {
+            this.toolName = toolName;
+        }
+
+        public Map<String, Object> getArguments() {
+            return arguments;
+        }
+
+        public void setArguments(Map<String, Object> arguments) {
+            this.arguments = arguments;
+        }
+    }
+
+    /** 草稿调试：保存请求体（含表单凭据）+ 目标工具与参数。 */
+    public static class DebugDraftRequest extends SaveRequest {
+        private String toolName;
+        private Map<String, Object> arguments;
+
+        public String getToolName() {
+            return toolName;
+        }
+
+        public void setToolName(String toolName) {
+            this.toolName = toolName;
+        }
+
+        public Map<String, Object> getArguments() {
+            return arguments;
+        }
+
+        public void setArguments(Map<String, Object> arguments) {
+            this.arguments = arguments;
+        }
+    }
+
+    /** 在线试调：本人 AK 主键 + 目标工具与参数。 */
+    public static class TryCallRequest {
+        private Long akId;
+        private String toolName;
+        private Map<String, Object> arguments;
+
+        public Long getAkId() {
+            return akId;
+        }
+
+        public void setAkId(Long akId) {
+            this.akId = akId;
         }
 
         public String getToolName() {

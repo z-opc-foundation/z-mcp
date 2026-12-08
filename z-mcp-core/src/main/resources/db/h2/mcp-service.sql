@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS mcp_service (
   draft_config CLOB NOT NULL,
   published_config CLOB NULL,
   publish_time TIMESTAMP NULL,
+  auth_type VARCHAR(16) NULL,
   cookie_cipher CLOB NULL,
   cookie_iv VARCHAR(32) NULL,
   cookie_key_version VARCHAR(32) NULL,

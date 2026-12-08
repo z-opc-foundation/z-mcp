@@ -7,7 +7,7 @@ import com.zifang.z.mcp.core.servicehub.domain.McpServiceDataService;
 import com.zifang.z.mcp.core.servicehub.domain.McpServiceEntity;
 import com.zifang.z.mcp.core.servicehub.executor.McpUpstreamExecutor;
 import com.zifang.z.mcp.core.servicehub.executor.UpstreamResult;
-import com.zifang.z.mcp.core.servicehub.security.ServiceHubCredentialCipher;
+import com.zifang.z.mcp.core.servicehub.security.McpUpstreamAuth;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -45,7 +45,7 @@ public class ServiceHubToolRegistrar implements DisposableBean {
     private final McpRegistry registry;
     private final McpServiceDataService data;
     private final McpUpstreamExecutor executor;
-    private final ServiceHubCredentialCipher cipher;
+    private final McpUpstreamAuth auth;
     private final ServiceHubProperties properties;
     /** 工具名（配置里的 name）→ 已注册的生效名，用于重发布时先注销再注册。 */
     private final Map<String, String> registered = new ConcurrentHashMap<String, String>();
@@ -54,12 +54,12 @@ public class ServiceHubToolRegistrar implements DisposableBean {
     private final Object refreshLock = new Object();
 
     public ServiceHubToolRegistrar(McpRegistry registry, McpServiceDataService data,
-                                   McpUpstreamExecutor executor, ServiceHubCredentialCipher cipher,
+                                   McpUpstreamExecutor executor, McpUpstreamAuth auth,
                                    ServiceHubProperties properties) {
         this.registry = registry;
         this.data = data;
         this.executor = executor;
-        this.cipher = cipher;
+        this.auth = auth;
         this.properties = properties;
     }
 
@@ -161,17 +161,16 @@ public class ServiceHubToolRegistrar implements DisposableBean {
             if (tool == null) {
                 throw new IllegalStateException("工具已下线或不存在");
             }
-            String cookie = null;
-            if (StringUtils.hasText(row.getCookieCipher())) {
-                try {
-                    cookie = cipher.decrypt(row);
-                } catch (RuntimeException e) {
-                    throw new IllegalStateException("上游凭据不可用，请联系服务配置方");
-                }
+            McpUpstreamAuth.StoredAuth stored;
+            try {
+                stored = auth.resolve(row);
+            } catch (RuntimeException e) {
+                throw new IllegalStateException("上游凭据不可用，请联系服务配置方");
             }
             try {
-                UpstreamResult result = executor.exchange(config, tool,
-                        arguments == null ? new LinkedHashMap<String, Object>() : arguments, cookie);
+                UpstreamResult result = auth.exchange(executor, config, tool,
+                        arguments == null ? new LinkedHashMap<String, Object>() : arguments,
+                        binding.getTenant(), binding.getServiceCode(), stored, true);
                 if (result.getStatus() == 401 || result.getStatus() == 403) {
                     throw new IllegalStateException("上游凭据可能失效，请联系服务配置方");
                 }

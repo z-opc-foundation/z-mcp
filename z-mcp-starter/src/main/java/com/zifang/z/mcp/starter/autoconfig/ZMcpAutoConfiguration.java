@@ -120,6 +120,42 @@ public class ZMcpAutoConfiguration {
     }
 
     /**
+     * 注解式工具暴露（future-brain 同名机制的移植）：扫描 @McpToolProvider bean
+     * 注册进 McpRegistry，并提供域内访问裁决 SPI。默认开启（matchIfMissing=true），
+     * {@code z.mcp.annotation-tools.enabled=false} 可整体关闭。
+     * 访问策略安全侧为"默认全拒绝"：容器里没有 McpAccessPolicy 实现时，
+     * 注解工具对门面不可见也不可调，存量 /mcp 协议端点不受影响。
+     */
+    @Configuration
+    @ConditionalOnProperty(name = "z.mcp.annotation-tools.enabled", havingValue = "true",
+            matchIfMissing = true)
+    static class AnnotationToolsConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        public com.zifang.z.mcp.starter.mcp.McpToolAnnotationRegistrar mcpToolAnnotationRegistrar(
+                org.springframework.beans.factory.config.ConfigurableListableBeanFactory beanFactory,
+                McpRegistry registry) {
+            return new com.zifang.z.mcp.starter.mcp.McpToolAnnotationRegistrar(beanFactory, registry);
+        }
+
+        /** 默认全拒绝（FB 语义的安全侧）：实现 McpAccessPolicy 注册为 bean 即可接管。 */
+        @Bean
+        @ConditionalOnMissingBean(com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy.class)
+        public com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy mcpDenyAllAccessPolicy() {
+            return new com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy() {
+                @Override public boolean isAuthenticated() {
+                    return false;
+                }
+
+                @Override public boolean isAllowed(String toolName) {
+                    return false;
+                }
+            };
+        }
+    }
+
+    /**
      * 控制面按需挂载. 0.1.x 里 z-mcp-admin 既没被任何装配引用、也没被任何 pom 依赖,
      * 所以光靠这个 @ComponentScan 仍会扫一个不在 classpath 上的包而静默空转 ——
      * starter 现在真的依赖 z-mcp-admin, 开关才确实能开关东西.

@@ -17,8 +17,12 @@ public class ServiceInfo {
     private String baseUrl;
     /** 草稿配置的工具数 */
     private int toolCount;
-    /** Cookie 是否已配置（不回显明文/密文） */
+    /** Cookie 是否已配置（不回显明文/密文）；与 credentialConfigured 同值，前端契约保留 */
     private boolean cookieConfigured;
+    /** 凭据是否已配置（不回显明文/密文） */
+    private boolean credentialConfigured;
+    /** 上游鉴权方式：none/cookie/password/ak；空=历史行 */
+    private String authType;
     /** 已发布后草稿与快照不一致，前端提示需再次发布 */
     private boolean hasUnpublishedChanges;
     private LocalDateTime updateTime;
@@ -81,6 +85,22 @@ public class ServiceInfo {
 
     public void setCookieConfigured(boolean cookieConfigured) {
         this.cookieConfigured = cookieConfigured;
+    }
+
+    public boolean isCredentialConfigured() {
+        return credentialConfigured;
+    }
+
+    public void setCredentialConfigured(boolean credentialConfigured) {
+        this.credentialConfigured = credentialConfigured;
+    }
+
+    public String getAuthType() {
+        return authType;
+    }
+
+    public void setAuthType(String authType) {
+        this.authType = authType;
     }
 
     public boolean isHasUnpublishedChanges() {

@@ -9,6 +9,7 @@ import com.zifang.z.mcp.core.servicehub.domain.McpServiceEntity;
 import com.zifang.z.mcp.core.servicehub.executor.McpUpstreamExecutor;
 import com.zifang.z.mcp.core.servicehub.executor.UpstreamResult;
 import com.zifang.z.mcp.core.servicehub.mcp.ServiceHubToolRegistrar;
+import com.zifang.z.mcp.core.servicehub.security.McpUpstreamAuth;
 import com.zifang.z.mcp.core.servicehub.security.ServiceHubCredentialCipher;
 import com.zifang.z.mcp.core.servicehub.service.info.DebugInfo;
 import com.zifang.z.mcp.core.servicehub.service.info.ServiceInfo;
@@ -58,6 +59,7 @@ class McpServiceHubServiceTest {
 
     private McpServiceDataService data;
     private ServiceHubCredentialCipher cipher;
+    private McpUpstreamAuth auth;
     private McpUpstreamExecutor executor;
     private McpRegistry registry;
     private ServiceHubToolRegistrar registrar;
@@ -67,12 +69,13 @@ class McpServiceHubServiceTest {
     void setUp() {
         data = mock(McpServiceDataService.class);
         cipher = mock(ServiceHubCredentialCipher.class);
+        auth = mock(McpUpstreamAuth.class);
         executor = mock(McpUpstreamExecutor.class);
         registry = new McpRegistry();
         registrar = new ServiceHubToolRegistrar(registry, data,
-                new McpUpstreamExecutor(new ServiceHubProperties()), cipher,
+                new McpUpstreamExecutor(new ServiceHubProperties()), auth,
                 new ServiceHubProperties());
-        service = new McpServiceHubService(registry, data, cipher, registrar, executor);
+        service = new McpServiceHubService(registry, data, cipher, auth, registrar, executor);
     }
 
     private McpServiceEntity row(String status, String publishedConfig) {
@@ -129,9 +132,12 @@ class McpServiceHubServiceTest {
     void saveCreateEncryptsCookieWhenPresent() {
         when(data.byCode(TENANT, "svc1", true)).thenReturn(null);
         ServiceSaveParam withCookie = param();
+        withCookie.setAuthType("cookie");
         withCookie.setCookie("SESSION=abc");
         service.save(withCookie, true, TENANT, ACTOR);
-        verify(cipher).encrypt(any(McpServiceEntity.class), eq("SESSION=abc"));
+        // cookie 信封序列化为 {"type":"cookie","cookie":"SESSION=abc"} 后整体加密落列
+        verify(cipher).encrypt(any(McpServiceEntity.class),
+                eq("{\"type\":\"cookie\",\"cookie\":\"SESSION=abc\"}"));
     }
 
     @Test
@@ -335,8 +341,7 @@ class McpServiceHubServiceTest {
     void debugUsesDraftConfigAndKeepsRealStatus() throws IOException {
         when(data.byCode(TENANT, "svc1", false))
                 .thenReturn(row(McpServiceEntity.STATUS_PUBLISHED, CONFIG));
-        when(executor.exchange(any(), any(), any(), any()))
-                .thenReturn(new UpstreamResult(404, "nope", false));
+        stubAuthExchange(new UpstreamResult(404, "nope", false));
         DebugInfo debug = service.debug("svc1", "t1",
                 new LinkedHashMap<String, Object>(), TENANT);
         assertEquals(404, debug.getStatus());
@@ -354,10 +359,21 @@ class McpServiceHubServiceTest {
         assertEquals(0, missing.getStatus());
         assertTrue(missing.getMessage().contains("工具不存在"));
 
-        when(executor.exchange(any(), any(), any(), any())).thenThrow(new IOException("boom"));
+        when(executor.exchange(any(), any(), any(),
+                org.mockito.ArgumentMatchers.<Map<String, String>>any()))
+                .thenThrow(new IOException("boom"));
+        stubAuthExchange(null);
         DebugInfo net = service.debug("svc1", "t1", new LinkedHashMap<String, Object>(), TENANT);
         assertEquals(0, net.getStatus());
         assertTrue(net.getMessage().contains("网络错误"));
+    }
+
+    /** 调试走 McpUpstreamAuth（NONE 形态直通），stub 掉鉴权解析与带鉴权执行。 */
+    private void stubAuthExchange(UpstreamResult result) throws IOException {
+        when(auth.resolve(any(McpServiceEntity.class))).thenReturn(McpUpstreamAuth.noneAuth());
+        when(auth.exchange(any(McpUpstreamExecutor.class), any(), any(), any(),
+                anyString(), anyString(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(result);
     }
 
     @Test

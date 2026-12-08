@@ -20,9 +20,15 @@ public enum ServiceHubStatusCode {
     /** 配置不合法 */
     CONFIG_INVALID(54_005, "MCP 服务配置不合法：%s"),
     /** Cookie 密钥缺失或无法解密 */
-    CREDENTIAL_UNAVAILABLE(54_006, "MCP Cookie 密钥未配置、版本不匹配或无法解密"),
+    CREDENTIAL_UNAVAILABLE(54_006, "MCP 上游凭据密钥未配置、版本不匹配或无法解密"),
     /** 尚未发布或快照为空 */
-    NOT_PUBLISHED(54_008, "MCP 服务尚未发布或快照为空");
+    NOT_PUBLISHED(54_008, "MCP 服务尚未发布或快照为空"),
+    /** 凭据与鉴权方式不匹配或字段缺失 */
+    AUTH_CREDENTIAL_REQUIRED(54_009, "MCP 上游凭据不完整：请补全与鉴权方式匹配的凭据字段"),
+    /** 上游账密登录失败 */
+    AUTH_LOGIN_FAILED(54_010, "MCP 上游账密登录失败"),
+    /** 接入 AK 不存在、已停用或不属于本人 */
+    AK_NOT_FOUND(54_011, "接入 AK 不存在、已停用或不属于当前用户");
 
     private final int code;
     private final String message;

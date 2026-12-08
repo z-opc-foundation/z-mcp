@@ -1,6 +1,8 @@
 package com.zifang.z.mcp.core.servicehub.domain;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
@@ -52,13 +54,23 @@ public class McpServiceEntity {
     /** 最近一次发布时间 */
     private LocalDateTime publishTime;
 
-    /** 上游 Cookie 密文（AES-256-GCM），读接口不回显 */
+    /** 上游鉴权方式：none/cookie/password/ak；空=历史行按有无密文回退（cookie/none） */
+    private String authType;
+
+    /**
+     * 上游凭据密文（AES-256-GCM，凭据 JSON 信封或历史裸 Cookie），读接口不回显。
+     * updateStrategy=IGNORED：切 none 清凭据时三列必须能写 NULL，否则残留旧密文
+     * 会被历史回退语义重新解读成 cookie 凭据（future-brain 同款修复）。
+     */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String cookieCipher;
 
-    /** GCM 随机 IV Base64 */
+    /** GCM 随机 IV Base64；同 cookieCipher 的清空语义 */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String cookieIv;
 
-    /** 加密密钥版本 */
+    /** 加密密钥版本；同 cookieCipher 的清空语义 */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String cookieKeyVersion;
 
     /** 创建时间 */
@@ -143,6 +155,14 @@ public class McpServiceEntity {
 
     public void setPublishTime(LocalDateTime publishTime) {
         this.publishTime = publishTime;
+    }
+
+    public String getAuthType() {
+        return authType;
+    }
+
+    public void setAuthType(String authType) {
+        this.authType = authType;
     }
 
     public String getCookieCipher() {

@@ -43,6 +43,16 @@ public class ServiceHubProperties {
     /** 上游响应正文读取上限字节，超出截断。 */
     private int upstreamMaxResponseBytes = 2_000_000;
 
+    /**
+     * 上游账密登录地址（password 鉴权方式的内置通用登录实现用）：
+     * 空 = 未配置，password 方式显式失败（CREDENTIAL_UNAVAILABLE），不猜缺省地址。
+     * 复杂握手（验证码/选组织）的上游由宿主声明自己的 UpstreamLoginClient bean 覆盖。
+     */
+    private String upstreamLoginUrl = "";
+
+    /** 账密换来的会话 Cookie 缓存 TTL 秒数（按租户+服务缓存，401/403 触发重登）。 */
+    private int passwordSessionTtlSeconds = 1800;
+
     public String getCookieKey() {
         return cookieKey;
     }
@@ -90,5 +100,21 @@ public class ServiceHubProperties {
 
     public void setUpstreamMaxResponseBytes(int upstreamMaxResponseBytes) {
         this.upstreamMaxResponseBytes = upstreamMaxResponseBytes;
+    }
+
+    public String getUpstreamLoginUrl() {
+        return upstreamLoginUrl;
+    }
+
+    public void setUpstreamLoginUrl(String upstreamLoginUrl) {
+        this.upstreamLoginUrl = upstreamLoginUrl == null ? "" : upstreamLoginUrl;
+    }
+
+    public int getPasswordSessionTtlSeconds() {
+        return passwordSessionTtlSeconds;
+    }
+
+    public void setPasswordSessionTtlSeconds(int passwordSessionTtlSeconds) {
+        this.passwordSessionTtlSeconds = passwordSessionTtlSeconds;
     }
 }

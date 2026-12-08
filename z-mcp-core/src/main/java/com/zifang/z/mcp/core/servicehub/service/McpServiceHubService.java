@@ -10,6 +10,9 @@ import com.zifang.z.mcp.core.servicehub.domain.McpServiceEntity;
 import com.zifang.z.mcp.core.servicehub.executor.McpUpstreamExecutor;
 import com.zifang.z.mcp.core.servicehub.executor.UpstreamResult;
 import com.zifang.z.mcp.core.servicehub.mcp.ServiceHubToolRegistrar;
+import com.zifang.z.mcp.core.servicehub.security.McpAuthType;
+import com.zifang.z.mcp.core.servicehub.security.McpCredential;
+import com.zifang.z.mcp.core.servicehub.security.McpUpstreamAuth;
 import com.zifang.z.mcp.core.servicehub.security.ServiceHubCredentialCipher;
 import com.zifang.z.mcp.core.servicehub.service.info.DebugInfo;
 import com.zifang.z.mcp.core.servicehub.service.info.ServiceInfo;
@@ -39,15 +42,17 @@ public class McpServiceHubService {
     private final McpRegistry registry;
     private final McpServiceDataService data;
     private final ServiceHubCredentialCipher cipher;
+    private final McpUpstreamAuth auth;
     private final ServiceHubToolRegistrar toolSource;
     private final McpUpstreamExecutor executor;
 
     public McpServiceHubService(McpRegistry registry, McpServiceDataService data,
-                                ServiceHubCredentialCipher cipher, ServiceHubToolRegistrar toolSource,
-                                McpUpstreamExecutor executor) {
+                                ServiceHubCredentialCipher cipher, McpUpstreamAuth auth,
+                                ServiceHubToolRegistrar toolSource, McpUpstreamExecutor executor) {
         this.registry = registry;
         this.data = data;
         this.cipher = cipher;
+        this.auth = auth;
         this.toolSource = toolSource;
         this.executor = executor;
     }
@@ -108,11 +113,53 @@ public class McpServiceHubService {
         row.setDraftConfig(Wire.write(config));
         row.setUpdateTime(LocalDateTime.now());
         row.setUpdateBy(actor);
-        if (StringUtils.hasText(param.getCookie())) {
-            cipher.encrypt(row, param.getCookie());
-        }
+        applyCredential(row, param);
         data.save(row);
         return info(row, true);
+    }
+
+    /**
+     * 凭据落库：给了与鉴权方式匹配的完整凭据就整体加密成 JSON 信封；
+     * clearCredential=true 时三密文列写 NULL（updateStrategy=IGNORED 保证真正清空，
+     * 否则残留密文会被历史回退语义重新解读成 cookie 凭据）；两者都缺省时保持原值。
+     * authType 缺省时按历史语义兼容：给了 Cookie 即 cookie，显式清空即 none，
+     * 其余不动行上的既有鉴权方式（存量 Cookie 行照常继续生效）。
+     */
+    private void applyCredential(McpServiceEntity row, ServiceSaveParam param) {
+        boolean explicitType = StringUtils.hasText(param.getAuthType());
+        String type = explicitType ? param.getAuthType().trim()
+                : (StringUtils.hasText(param.getCookie()) ? McpAuthType.COOKIE
+                : (param.isClearCredential() ? McpAuthType.NONE : null));
+        if (type != null && !McpAuthType.valid(type)) {
+            throw new ServiceHubException(ServiceHubStatusCode.PARAM_INVALID);
+        }
+        if (type != null) {
+            row.setAuthType(type);
+        }
+        if (param.isClearCredential()) {
+            row.setCookieCipher(null);
+            row.setCookieIv(null);
+            row.setCookieKeyVersion(null);
+            return;
+        }
+        McpCredential credential;
+        if (McpAuthType.COOKIE.equals(type)) {
+            credential = param.getCookie() == null
+                    ? null : McpCredential.cookie(param.getCookie().trim());
+        } else if (McpAuthType.PASSWORD.equals(type)) {
+            credential = param.getPassword() == null ? null
+                    : McpCredential.password(empty(param.getAccountNo()).trim(), param.getPassword());
+        } else if (McpAuthType.AK.equals(type)) {
+            credential = param.getAk() == null ? null : McpCredential.ak(param.getAk().trim());
+        } else {
+            credential = null;
+        }
+        if (credential != null) {
+            if (!credential.isComplete()) {
+                throw new ServiceHubException(ServiceHubStatusCode.AUTH_CREDENTIAL_REQUIRED);
+            }
+            cipher.encrypt(row, credential.toJson());
+        }
     }
 
     /** 发布 = 校验草稿 + 快照拷入 + 状态翻 PUBLISHED；提交后刷新注册表。 */
@@ -172,34 +219,81 @@ public class McpServiceHubService {
         if (config == null) {
             return new DebugInfo(0, null, false, "草稿配置不是合法 JSON 对象");
         }
-        Map<String, Object> tool = null;
-        for (Object node : elements(config.get("tools"))) {
-            if (node instanceof Map
-                    && toolName.equals(text(castMap(node).get("name")))) {
-                tool = castMap(node);
-                break;
-            }
-        }
+        Map<String, Object> tool = findTool(config, toolName);
         if (tool == null) {
             return new DebugInfo(0, null, false, "工具不存在：" + toolName);
         }
-        String cookie = null;
-        if (StringUtils.hasText(row.getCookieCipher())) {
-            try {
-                cookie = cipher.decrypt(row);
-            } catch (ServiceHubException e) {
-                return new DebugInfo(0, null, false, "Cookie 解密失败，请重新保存上游 Cookie");
+        McpUpstreamAuth.StoredAuth stored;
+        try {
+            stored = auth.resolve(row);
+        } catch (ServiceHubException e) {
+            return new DebugInfo(0, null, false, "上游凭据不可用，请重新保存与鉴权方式匹配的凭据");
+        }
+        return exchangeForDebug(config, tool, arguments, tenant, code, stored, true);
+    }
+
+    /**
+     * 草稿调试（future-brain debug-draft 的移植）：新建服务尚未保存时，
+     * 用表单当前配置（含表单明文凭据）真实试调一次上游。
+     */
+    public DebugInfo debugDraft(ServiceSaveParam param, String toolName,
+                                Map<String, Object> arguments) {
+        if (param == null) {
+            throw new ServiceHubException(ServiceHubStatusCode.PARAM_INVALID);
+        }
+        text(toolName, 64, true);
+        Map<String, Object> config = draftConfig(param);
+        List<Map<String, Object>> tools = new ArrayList<Map<String, Object>>();
+        for (Object tool : elements(config.get("tools"))) {
+            if (tool instanceof Map) {
+                tools.add(castMap(tool));
             }
         }
+        McpServiceConfigValidator.validateService(empty(param.getCode()).trim(),
+                param.getName(), param.getDescription(), param.getBaseUrl(), tools);
+        Map<String, Object> tool = findTool(config, toolName);
+        if (tool == null) {
+            return new DebugInfo(0, null, false, "工具不存在：" + toolName);
+        }
+        McpUpstreamAuth.StoredAuth stored;
         try {
-            UpstreamResult result = executor.exchange(config, tool,
-                    arguments == null ? new LinkedHashMap<String, Object>() : arguments, cookie);
+            stored = auth.resolveDraft(param);
+        } catch (ServiceHubException e) {
+            return new DebugInfo(0, null, false,
+                    e.getCode() == ServiceHubStatusCode.AUTH_CREDENTIAL_REQUIRED.getCode()
+                            ? "凭据不完整：请补全与鉴权方式匹配的凭据字段"
+                            : "鉴权方式不合法");
+        }
+        return exchangeForDebug(config, tool, arguments, null, null, stored, false);
+    }
+
+    /** 统一的调试执行：401/403 会话重试只对 password 生效（auth.exchange 内置）。 */
+    private DebugInfo exchangeForDebug(Map<String, Object> config, Map<String, Object> tool,
+                                       Map<String, Object> arguments, String tenant,
+                                       String serviceCode, McpUpstreamAuth.StoredAuth stored,
+                                       boolean useCache) {
+        try {
+            UpstreamResult result = auth.exchange(executor, config, tool,
+                    arguments == null ? new LinkedHashMap<String, Object>() : arguments,
+                    tenant, serviceCode, stored, useCache);
+            if (result == null) {
+                return new DebugInfo(0, null, false, "上游调用失败：网络错误或超时");
+            }
             return new DebugInfo(result.getStatus(), result.getBody(), result.isTruncated(), null);
         } catch (java.io.IOException e) {
             return new DebugInfo(0, null, false, "上游调用失败：网络错误或超时");
         } catch (IllegalArgumentException e) {
             return new DebugInfo(0, null, false, e.getMessage());
         }
+    }
+
+    private static Map<String, Object> findTool(Map<String, Object> config, String toolName) {
+        for (Object node : elements(config.get("tools"))) {
+            if (node instanceof Map && toolName.equals(text(castMap(node).get("name")))) {
+                return castMap(node);
+            }
+        }
+        return null;
     }
 
     // -------------------------------------------------------------- 配置构建
@@ -300,7 +394,9 @@ public class McpServiceHubService {
         info.setName(row.getName());
         info.setDescription(row.getDescription());
         info.setStatus(row.getStatus());
-        info.setCookieConfigured(StringUtils.hasText(row.getCookieCipher()));
+        info.setAuthType(McpAuthType.of(row));
+        info.setCredentialConfigured(StringUtils.hasText(row.getCookieCipher()));
+        info.setCookieConfigured(info.isCredentialConfigured());
         info.setUpdateTime(row.getUpdateTime());
         info.setPublishTime(row.getPublishTime());
         Map<String, Object> draft = parse(row.getDraftConfig());

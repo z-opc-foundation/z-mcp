@@ -122,7 +122,7 @@ class McpUpstreamExecutorTest {
     void substitutesHeadersWithPlaceholders() throws Exception {
         Map<String, Object> config = config("{\"name\":\"t\",\"method\":\"GET\","
                 + "\"path\":\"/x\",\"headers\":{\"X-Trace\":\"{traceId}\"}}");
-        executor.exchange(config, toolOf(config), args("traceId", "tr-9"), null);
+        executor.exchange(config, toolOf(config), args("traceId", "tr-9"), (String) null);
         assertEquals("tr-9", lastTraceHeader.get());
     }
 
@@ -133,7 +133,7 @@ class McpUpstreamExecutorTest {
                 + "\"body\":{\"contractNo\":\"{contractNo}\",\"payer\":\"{payer}\","
                 + "\"note\":\"order {contractNo} paid\"}}");
         executor.exchange(config, toolOf(config),
-                args("contractNo", "C1", "payer", "{\"name\":\"Acme\",\"tags\":[\"gold\"]}"), null);
+                args("contractNo", "C1", "payer", "{\"name\":\"Acme\",\"tags\":[\"gold\"]}"), (String) null);
         assertEquals("POST", lastMethod.get());
         Map<String, Object> body = Wire.toMap(Wire.read(lastBody.get()));
         assertEquals("C1", body.get("contractNo"));
@@ -149,7 +149,7 @@ class McpUpstreamExecutorTest {
         respondBody = "<html>bad gateway</html>";
         Map<String, Object> config = config("{\"name\":\"t\",\"method\":\"GET\",\"path\":\"/x\"}");
         UpstreamResult result = executor.exchange(config, toolOf(config),
-                new LinkedHashMap<String, Object>(), null);
+                new LinkedHashMap<String, Object>(), (String) null);
         assertEquals(502, result.getStatus());
         assertEquals("<html>bad gateway</html>", result.getBody());
         assertFalse(result.isTruncated());
@@ -161,7 +161,7 @@ class McpUpstreamExecutorTest {
         respondBody = "{\"error\":\"not found\"}";
         Map<String, Object> config = config("{\"name\":\"t\",\"method\":\"GET\",\"path\":\"/x\"}");
         UpstreamResult result = executor.exchange(config, toolOf(config),
-                new LinkedHashMap<String, Object>(), null);
+                new LinkedHashMap<String, Object>(), (String) null);
         assertEquals(404, result.getStatus());
         assertEquals("{\"error\":\"not found\"}", result.getBody());
     }
@@ -176,7 +176,7 @@ class McpUpstreamExecutorTest {
         properties.setUpstreamMaxResponseBytes(10);
         Map<String, Object> config = config("{\"name\":\"t\",\"method\":\"GET\",\"path\":\"/x\"}");
         UpstreamResult result = executor.exchange(config, toolOf(config),
-                new LinkedHashMap<String, Object>(), null);
+                new LinkedHashMap<String, Object>(), (String) null);
         assertEquals(10, result.getBody().length());
         assertTrue(result.isTruncated());
     }
@@ -187,7 +187,7 @@ class McpUpstreamExecutorTest {
                 + "\"path\":\"/x\",\"query\":{\"q\":\"{missing.path}\"}}");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
                 () -> executor.exchange(config, toolOf(config),
-                        new LinkedHashMap<String, Object>(), null));
+                        new LinkedHashMap<String, Object>(), (String) null));
         assertTrue(failure.getMessage().contains("missing.path"));
     }
 
@@ -197,7 +197,7 @@ class McpUpstreamExecutorTest {
                 + "\"path\":\"/x\",\"query\":{\"q\":\"{q}\"}}");
         Map<String, Object> arguments = new LinkedHashMap<String, Object>();
         arguments.put("q", null);
-        UpstreamResult result = executor.exchange(config, toolOf(config), arguments, null);
+        UpstreamResult result = executor.exchange(config, toolOf(config), arguments, (String) null);
         assertEquals("/x?q=", lastPath.get());
         assertEquals(200, result.getStatus());
     }

@@ -5,7 +5,7 @@ import com.zifang.z.mcp.core.servicehub.ServiceHubProperties;
 import com.zifang.z.mcp.core.servicehub.domain.McpServiceDataService;
 import com.zifang.z.mcp.core.servicehub.domain.McpServiceEntity;
 import com.zifang.z.mcp.core.servicehub.executor.McpUpstreamExecutor;
-import com.zifang.z.mcp.core.servicehub.security.ServiceHubCredentialCipher;
+import com.zifang.z.mcp.core.servicehub.security.McpUpstreamAuth;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -43,7 +43,7 @@ class ServiceHubToolRegistrarTest {
         registry = new McpRegistry();
         registrar = new ServiceHubToolRegistrar(registry, data,
                 new McpUpstreamExecutor(new ServiceHubProperties()),
-                new ServiceHubCredentialCipher(new ServiceHubProperties()),
+                org.mockito.Mockito.mock(McpUpstreamAuth.class),
                 new ServiceHubProperties());
     }
 

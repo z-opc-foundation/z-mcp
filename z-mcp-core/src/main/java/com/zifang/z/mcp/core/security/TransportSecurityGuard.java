@@ -74,11 +74,11 @@ public class TransportSecurityGuard {
     }
 
     /**
-     * @param origin    请求 Origin 头, 可为 null
-     * @param host      生效 Host(已按 trustedProxy 决定取 X-Forwarded-Host 还是 Host)
-     * @param authorization Authorization 头, 可为 null
+     * 纯传输层闸（Origin/Host，不含 bearer）—— 供以 AK 为信任源的端点使用:
+     * 那类端点的鉴权由 AK 拦截器负责（bearer 白名单若也参与会造成两套信任源打架）,
+     * 跨站与 DNS rebinding 的闸门和限流仍从这里过。
      */
-    public Violation checkRequest(String origin, String host, String authorization) {
+    public Violation checkTransport(String origin, String host) {
         McpProperties.Security sec = properties.getSecurity();
 
         if (host != null && !sec.getAllowedHosts().isEmpty()
@@ -101,7 +101,20 @@ public class TransportSecurityGuard {
                         + " != " + host, null);
             }
         }
+        return null;
+    }
 
+    /**
+     * @param origin    请求 Origin 头, 可为 null
+     * @param host      生效 Host(已按 trustedProxy 决定取 X-Forwarded-Host 还是 Host)
+     * @param authorization Authorization 头, 可为 null
+     */
+    public Violation checkRequest(String origin, String host, String authorization) {
+        Violation transport = checkTransport(origin, host);
+        if (transport != null) {
+            return transport;
+        }
+        McpProperties.Security sec = properties.getSecurity();
         List<String> tokens = sec.getBearerTokens();
         if (!tokens.isEmpty()) {
             // WWW-Authenticate 的三种形状不是装饰: 客户端按它决定下一步 ——

@@ -38,9 +38,25 @@ public class McpUpstreamExecutor {
         this.properties = properties;
     }
 
-    /** 单工具执行：service 为整份配置（baseUrl+tools），tool 为其中一条工具定义；cookie 可空。 */
+    /**
+     * 单工具执行（历史签名）：cookie 以 Cookie 头注入；保留给既有调用方与测试。
+     */
     public UpstreamResult exchange(Map<String, Object> service, Map<String, Object> tool,
                                    Map<String, Object> arguments, String cookie) throws IOException {
+        Map<String, String> headers = new LinkedHashMap<String, String>();
+        if (cookie != null && !cookie.isEmpty()) {
+            headers.put("Cookie", cookie);
+        }
+        return exchange(service, tool, arguments, headers);
+    }
+
+    /**
+     * 单工具执行：service 为整份配置（baseUrl+tools），tool 为其中一条工具定义；
+     * authHeaders 为上游鉴权请求头（Cookie / X-Z-AK 等，由 McpUpstreamAuth 装配），可空。
+     */
+    public UpstreamResult exchange(Map<String, Object> service, Map<String, Object> tool,
+                                   Map<String, Object> arguments,
+                                   Map<String, String> authHeaders) throws IOException {
         String baseUrl = text(service == null ? null : service.get("baseUrl"), "").trim();
         while (baseUrl.endsWith("/")) {
             baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
@@ -63,8 +79,13 @@ public class McpUpstreamExecutor {
         connection.setReadTimeout(properties.getUpstreamReadTimeoutMillis());
         applyHeaders(connection, map(tool == null ? null : tool.get("headers")), arguments);
         byte[] payload = buildBody(tool == null ? null : tool.get("body"), arguments, connection);
-        if (cookie != null && !cookie.isEmpty()) {
-            connection.setRequestProperty("Cookie", cookie);
+        if (authHeaders != null) {
+            for (Map.Entry<String, String> header : authHeaders.entrySet()) {
+                if (header.getKey() != null && !header.getKey().isEmpty()
+                        && header.getValue() != null && !header.getValue().isEmpty()) {
+                    connection.setRequestProperty(header.getKey(), header.getValue());
+                }
+            }
         }
         connection.setDoOutput(payload != null);
         if (payload != null) {

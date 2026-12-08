@@ -6,12 +6,21 @@ import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.zifang.z.mcp.core.registry.McpRegistry;
 import com.zifang.z.mcp.core.servicehub.ServiceHubProperties;
+import com.zifang.z.mcp.core.servicehub.ak.McpAkDataService;
+import com.zifang.z.mcp.core.servicehub.ak.McpAkService;
+import com.zifang.z.mcp.core.servicehub.ak.McpAkIdentity;
 import com.zifang.z.mcp.core.servicehub.domain.McpServiceDataService;
+import com.zifang.z.mcp.core.servicehub.domain.mapper.McpAkMapper;
 import com.zifang.z.mcp.core.servicehub.domain.mapper.McpServiceMapper;
 import com.zifang.z.mcp.core.servicehub.executor.McpUpstreamExecutor;
 import com.zifang.z.mcp.core.servicehub.mcp.ServiceHubToolRegistrar;
+import com.zifang.z.mcp.core.servicehub.security.FormUpstreamLoginClient;
+import com.zifang.z.mcp.core.servicehub.security.McpUpstreamAuth;
 import com.zifang.z.mcp.core.servicehub.security.ServiceHubCredentialCipher;
+import com.zifang.z.mcp.core.servicehub.security.UpstreamLoginClient;
 import com.zifang.z.mcp.core.servicehub.service.McpServiceHubService;
+import com.zifang.z.mcp.core.servicehub.service.McpTryCallService;
+import com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy;
 import org.mybatis.spring.annotation.MapperScan;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -84,22 +93,79 @@ public class ZMcpServiceHubAutoConfiguration {
         return new McpUpstreamExecutor(properties);
     }
 
+    @Bean
+    @ConditionalOnMissingBean(UpstreamLoginClient.class)
+    public UpstreamLoginClient upstreamLoginClient(ServiceHubProperties properties) {
+        return new FormUpstreamLoginClient(properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpUpstreamAuth mcpUpstreamAuth(ServiceHubCredentialCipher cipher,
+                                           UpstreamLoginClient loginClient,
+                                           ServiceHubProperties properties) {
+        return new McpUpstreamAuth(cipher, loginClient, properties);
+    }
+
     @Bean(destroyMethod = "destroy")
     @ConditionalOnMissingBean
     public ServiceHubToolRegistrar serviceHubToolRegistrar(
             McpRegistry registry, McpServiceDataService data,
-            McpUpstreamExecutor executor, ServiceHubCredentialCipher cipher,
+            McpUpstreamExecutor executor, McpUpstreamAuth auth,
             ServiceHubProperties properties) {
-        return new ServiceHubToolRegistrar(registry, data, executor, cipher, properties);
+        return new ServiceHubToolRegistrar(registry, data, executor, auth, properties);
     }
 
     @Bean
     @ConditionalOnMissingBean
     public McpServiceHubService mcpServiceHubService(
             McpRegistry registry, McpServiceDataService data,
-            ServiceHubCredentialCipher cipher, ServiceHubToolRegistrar registrar,
-            McpUpstreamExecutor executor) {
-        return new McpServiceHubService(registry, data, cipher, registrar, executor);
+            ServiceHubCredentialCipher cipher, McpUpstreamAuth auth,
+            ServiceHubToolRegistrar registrar, McpUpstreamExecutor executor) {
+        return new McpServiceHubService(registry, data, cipher, auth, registrar, executor);
+    }
+
+    // ------------------------------------------------------ AK 域与客户端门面
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpAkDataService mcpAkDataService(McpAkMapper mapper) {
+        return new McpAkDataService(mapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpAkService mcpAkService(McpAkDataService data) {
+        return new McpAkService(data);
+    }
+
+    /**
+     * 门面访问裁决：默认放行"已通过 AK 校验的请求"对全部注册工具的访问
+     * （FB 市场域同语义）。宿主可实现 McpAccessPolicy 注册为 bean 收敛白名单，
+     * OR 组合语义下任一策略放行即生效；本 bean 存在时 starter 的默认全拒绝
+     * 兜底不再装配（@ConditionalOnMissingBean）。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public McpAccessPolicy mcpAkAuthenticatedAccessPolicy() {
+        return new McpAccessPolicy() {
+            @Override public boolean isAuthenticated() {
+                McpAkIdentity identity = com.zifang.z.mcp.core.servicehub.ak.McpAkContext.get();
+                return identity != null && identity.getOwnerId() != null
+                        && identity.getTenantCode() != null && !identity.getTenantCode().isEmpty();
+            }
+
+            @Override public boolean isAllowed(String toolName) {
+                return true;
+            }
+        };
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpTryCallService mcpTryCallService(McpAkService akService,
+                                               ServiceHubProperties properties) {
+        return new McpTryCallService(akService, properties);
     }
 
     /**
