@@ -66,13 +66,15 @@
             </exclusions>
         </dependency>
 
-        <!-- 测试期读 HTTP 响应体用的 Jackson 读回器, 与 z-mcp-core 那条同一理由:
-             主源码已零 Jackson, 而断言要由一个与生产序列化器不同的解析器来判。
-             迁到 Wire 会让"线上字节没变"这件事失去独立读数, 所以不进 compile。 -->
+        <!-- Jackson 读回器: 主源码仍零 Jackson(不进 compile), 断言用与生产序列化器
+             不同的解析器独立判。runtime 是给 service-hub 联调用的——服务定义域控制器
+             的 @RequestBody/Result 信封走 Spring MVC 的 Jackson 转换器, 没有它
+             /api/mcp/v1/** 一律 415(2026-12-09 本地拉起实测); 主源码不 import,
+             测试可见性(runtime 在 test classpath)不受影响。 -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <scope>test</scope>
+            <scope>runtime</scope>
         </dependency>
     <dependency>
         <groupId>io.github.yuku123</groupId>

@@ -139,9 +139,17 @@ public class ZMcpAutoConfiguration {
             return new com.zifang.z.mcp.starter.mcp.McpToolAnnotationRegistrar(beanFactory, registry);
         }
 
-        /** 默认全拒绝（FB 语义的安全侧）：实现 McpAccessPolicy 注册为 bean 即可接管。 */
+        /**
+         * 默认全拒绝（FB 语义的安全侧）：实现 McpAccessPolicy 注册为 bean 即可接管。
+         * service-hub 启用时不装配——那边的域内策略（AK 放行）与这里的兜底是
+         * 两个 @ConditionalOnMissingBean(McpAccessPolicy)，注册顺序是竞态，
+         * 兜底先到会把域内策略整个挤掉、门面对 AK 永远空目录
+         * （2026-12-09 本地拉起实测）；service-hub 没有可用的 DataSource 时
+         * 门面控制器根本不存在，这里退场无影响。
+         */
         @Bean
         @ConditionalOnMissingBean(com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy.class)
+        @ConditionalOnProperty(name = "z.mcp.service-hub.enabled", havingValue = "false", matchIfMissing = true)
         public com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy mcpDenyAllAccessPolicy() {
             return new com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy() {
                 @Override public boolean isAuthenticated() {

@@ -242,6 +242,34 @@
     </build>
 
     <profiles>
+        <!-- 本地服务定义域联调：给 z-mcp-server 补上宿主自带的 jdbc/mybatis-plus/h2，
+             使 ZMcpServiceHubAutoConfiguration 能在本进程装配（默认不要开，纯进程不建 DB）。
+             用法：mvn -pl z-mcp-server spring-boot:run -Plocal-servicehub -Dspring-boot.run.arguments=... -->
+        <profile>
+            <id>local-servicehub</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-jdbc</artifactId>
+                </dependency>
+                <dependency>
+                    <groupId>com.baomidou</groupId>
+                    <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+                </dependency>
+                <!-- servicehub 控制器的 @RequestBody/Result 信封走 Spring MVC 的
+                     Jackson 转换器；本模块刻意 test 作用域（主源码零 Jackson），
+                     联调 profile 里按宿主口径补回。 -->
+                <dependency>
+                    <groupId>com.fasterxml.jackson.core</groupId>
+                    <artifactId>jackson-databind</artifactId>
+                </dependency>
+                <dependency>
+                    <groupId>com.h2database</groupId>
+                    <artifactId>h2</artifactId>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
         <!-- Central 发布 profile -->
         <profile>
             <id>central</id>

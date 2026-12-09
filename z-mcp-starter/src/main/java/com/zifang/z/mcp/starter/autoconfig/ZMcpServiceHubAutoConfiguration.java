@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.zifang.z.mcp.core.registry.McpRegistry;
+import com.zifang.z.mcp.core.security.TransportSecurityGuard;
 import com.zifang.z.mcp.core.servicehub.ServiceHubProperties;
 import com.zifang.z.mcp.core.servicehub.ak.McpAkDataService;
 import com.zifang.z.mcp.core.servicehub.ak.McpAkService;
@@ -21,6 +22,10 @@ import com.zifang.z.mcp.core.servicehub.security.UpstreamLoginClient;
 import com.zifang.z.mcp.core.servicehub.service.McpServiceHubService;
 import com.zifang.z.mcp.core.servicehub.service.McpTryCallService;
 import com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy;
+import com.zifang.z.mcp.starter.servicehub.McpAkController;
+import com.zifang.z.mcp.starter.servicehub.McpClientController;
+import com.zifang.z.mcp.starter.servicehub.McpClientWebConfig;
+import com.zifang.z.mcp.starter.servicehub.McpServiceController;
 import org.mybatis.spring.annotation.MapperScan;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,134 +54,178 @@ import javax.sql.DataSource;
  *       {@code z.mcp.enabled} 风格，双开关都开才装配）。</li>
  * </ol>
  *
- * <p>Mapper 不加 @Mapper 注解，由这里的 @MapperScan 在条件装配内注册；分页拦截器
- * 仅在宿主没有配 MybatisPlusInterceptor 时补一个（宿主自定义时不覆盖）。
+ * <p>结构约束：类级 {@code @ConditionalOnBean} 不能与 {@code @ComponentScan} 同类——
+ * 配置类解析校验会直接抛 "Component scan ... could not be used with conditions in
+ * REGISTER_BEAN phase"（2026-12-09 本地拉起实测，带 DB 的宿主一开 service-hub 即崩）。
+ * 因此外层只挂类路径/开关这类便宜条件，DataSource 相关条件与全部 Bean 下移到
+ * {@link ServiceHubDomain}；控制器不再靠包扫描，显式 {@code @Bean} 注册
+ * （WebMvc 的 handler 探测看的是 bean 类型上的注解，@Bean 注册一样生效）。
+ *
+ * <p>Mapper 不加 @Mapper 注解，由 {@link ServiceHubDomain} 的 @MapperScan 注册；
+ * 分页拦截器仅在宿主没有配 MybatisPlusInterceptor 时补一个（宿主自定义时不覆盖）。
  * 应用重启后的工具重建由 ApplicationRunner 调 {@link ServiceHubToolRegistrar#rebuildSafely()}。
  */
 @Configuration
 @ConditionalOnClass(name = {"javax.sql.DataSource",
         "com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor"})
-@ConditionalOnBean(DataSource.class)
 @ConditionalOnProperty(name = "z.mcp.service-hub.enabled", havingValue = "true")
 @AutoConfigureAfter({DataSourceAutoConfiguration.class, MybatisPlusAutoConfiguration.class})
 @EnableConfigurationProperties(ServiceHubProperties.class)
-@MapperScan(basePackages = "com.zifang.z.mcp.core.servicehub.domain.mapper")
-@ComponentScan(basePackages = "com.zifang.z.mcp.starter.servicehub")
 public class ZMcpServiceHubAutoConfiguration {
 
-    private static final Logger log = LoggerFactory.getLogger(ZMcpServiceHubAutoConfiguration.class);
-
-    /** 分页拦截器：宿主没配 MP 拦截器时补一个，page 查询才有 LIMIT 与 total。 */
-    @Bean
-    @ConditionalOnMissingBean(MybatisPlusInterceptor.class)
-    public MybatisPlusInterceptor mcpServiceHubPaginationInterceptor() {
-        MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
-        interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
-        return interceptor;
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public McpServiceDataService mcpServiceDataService(McpServiceMapper mapper) {
-        return new McpServiceDataService(mapper);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public ServiceHubCredentialCipher serviceHubCredentialCipher(ServiceHubProperties properties) {
-        return new ServiceHubCredentialCipher(properties);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public McpUpstreamExecutor mcpUpstreamExecutor(ServiceHubProperties properties) {
-        return new McpUpstreamExecutor(properties);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(UpstreamLoginClient.class)
-    public UpstreamLoginClient upstreamLoginClient(ServiceHubProperties properties) {
-        return new FormUpstreamLoginClient(properties);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public McpUpstreamAuth mcpUpstreamAuth(ServiceHubCredentialCipher cipher,
-                                           UpstreamLoginClient loginClient,
-                                           ServiceHubProperties properties) {
-        return new McpUpstreamAuth(cipher, loginClient, properties);
-    }
-
-    @Bean(destroyMethod = "destroy")
-    @ConditionalOnMissingBean
-    public ServiceHubToolRegistrar serviceHubToolRegistrar(
-            McpRegistry registry, McpServiceDataService data,
-            McpUpstreamExecutor executor, McpUpstreamAuth auth,
-            ServiceHubProperties properties) {
-        return new ServiceHubToolRegistrar(registry, data, executor, auth, properties);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public McpServiceHubService mcpServiceHubService(
-            McpRegistry registry, McpServiceDataService data,
-            ServiceHubCredentialCipher cipher, McpUpstreamAuth auth,
-            ServiceHubToolRegistrar registrar, McpUpstreamExecutor executor) {
-        return new McpServiceHubService(registry, data, cipher, auth, registrar, executor);
-    }
-
-    // ------------------------------------------------------ AK 域与客户端门面
-
-    @Bean
-    @ConditionalOnMissingBean
-    public McpAkDataService mcpAkDataService(McpAkMapper mapper) {
-        return new McpAkDataService(mapper);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public McpAkService mcpAkService(McpAkDataService data) {
-        return new McpAkService(data);
-    }
-
     /**
-     * 门面访问裁决：默认放行"已通过 AK 校验的请求"对全部注册工具的访问
-     * （FB 市场域同语义）。宿主可实现 McpAccessPolicy 注册为 bean 收敛白名单，
-     * OR 组合语义下任一策略放行即生效；本 bean 存在时 starter 的默认全拒绝
-     * 兜底不再装配（@ConditionalOnMissingBean）。
+     * 服务定义域本体：依赖容器里真有 DataSource 才装配。
+     * 内嵌配置类不再带 @ComponentScan，控制器走下面的显式 @Bean。
      */
-    @Bean
-    @ConditionalOnMissingBean
-    public McpAccessPolicy mcpAkAuthenticatedAccessPolicy() {
-        return new McpAccessPolicy() {
-            @Override public boolean isAuthenticated() {
-                McpAkIdentity identity = com.zifang.z.mcp.core.servicehub.ak.McpAkContext.get();
-                return identity != null && identity.getOwnerId() != null
-                        && identity.getTenantCode() != null && !identity.getTenantCode().isEmpty();
-            }
+    @Configuration
+    @ConditionalOnBean(DataSource.class)
+    @MapperScan(basePackages = "com.zifang.z.mcp.core.servicehub.domain.mapper")
+    static class ServiceHubDomain {
 
-            @Override public boolean isAllowed(String toolName) {
-                return true;
-            }
-        };
-    }
+        private static final Logger log = LoggerFactory.getLogger(ZMcpServiceHubAutoConfiguration.class);
 
-    @Bean
-    @ConditionalOnMissingBean
-    public McpTryCallService mcpTryCallService(McpAkService akService,
+        /** 分页拦截器：宿主没配 MP 拦截器时补一个，page 查询才有 LIMIT 与 total。 */
+        @Bean
+        @ConditionalOnMissingBean(MybatisPlusInterceptor.class)
+        public MybatisPlusInterceptor mcpServiceHubPaginationInterceptor() {
+            MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
+            interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
+            return interceptor;
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpServiceDataService mcpServiceDataService(McpServiceMapper mapper) {
+            return new McpServiceDataService(mapper);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public ServiceHubCredentialCipher serviceHubCredentialCipher(ServiceHubProperties properties) {
+            return new ServiceHubCredentialCipher(properties);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpUpstreamExecutor mcpUpstreamExecutor(ServiceHubProperties properties) {
+            return new McpUpstreamExecutor(properties);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean(UpstreamLoginClient.class)
+        public UpstreamLoginClient upstreamLoginClient(ServiceHubProperties properties) {
+            return new FormUpstreamLoginClient(properties);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpUpstreamAuth mcpUpstreamAuth(ServiceHubCredentialCipher cipher,
+                                               UpstreamLoginClient loginClient,
                                                ServiceHubProperties properties) {
-        return new McpTryCallService(akService, properties);
-    }
+            return new McpUpstreamAuth(cipher, loginClient, properties);
+        }
 
-    /**
-     * 应用重启后重建注册：把所有 PUBLISHED 服务的工具重挂进 McpRegistry。
-     * 失败只记日志不挡启动（{@code rebuildSafely}），下一轮发布/停用/启用会再对账。
-     */
-    @Bean
-    public ApplicationRunner mcpServiceHubRegistryRebuild(ServiceHubToolRegistrar registrar) {
-        return args -> {
-            registrar.rebuildSafely();
-            log.info("z-mcp service-hub registry rebuild finished");
-        };
+        @Bean(destroyMethod = "destroy")
+        @ConditionalOnMissingBean
+        public ServiceHubToolRegistrar serviceHubToolRegistrar(
+                McpRegistry registry, McpServiceDataService data,
+                McpUpstreamExecutor executor, McpUpstreamAuth auth,
+                ServiceHubProperties properties) {
+            return new ServiceHubToolRegistrar(registry, data, executor, auth, properties);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpServiceHubService mcpServiceHubService(
+                McpRegistry registry, McpServiceDataService data,
+                ServiceHubCredentialCipher cipher, McpUpstreamAuth auth,
+                ServiceHubToolRegistrar registrar, McpUpstreamExecutor executor) {
+            return new McpServiceHubService(registry, data, cipher, auth, registrar, executor);
+        }
+
+        // ------------------------------------------------------ AK 域与客户端门面
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpAkDataService mcpAkDataService(McpAkMapper mapper) {
+            return new McpAkDataService(mapper);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpAkService mcpAkService(McpAkDataService data) {
+            return new McpAkService(data);
+        }
+
+        /**
+         * 门面访问裁决：默认放行"已通过 AK 校验的请求"对全部注册工具的访问
+         * （FB 市场域同语义）。宿主可实现 McpAccessPolicy 注册为 bean 收敛白名单，
+         * OR 组合语义下任一策略放行即生效；本 bean 存在时 starter 的默认全拒绝
+         * 兜底不再装配（@ConditionalOnMissingBean）。
+         */
+        @Bean
+        @ConditionalOnMissingBean
+        public McpAccessPolicy mcpAkAuthenticatedAccessPolicy() {
+            return new McpAccessPolicy() {
+                @Override public boolean isAuthenticated() {
+                    McpAkIdentity identity = com.zifang.z.mcp.core.servicehub.ak.McpAkContext.get();
+                    return identity != null && identity.getOwnerId() != null
+                            && identity.getTenantCode() != null && !identity.getTenantCode().isEmpty();
+                }
+
+                @Override public boolean isAllowed(String toolName) {
+                    return true;
+                }
+            };
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpTryCallService mcpTryCallService(McpAkService akService,
+                                                   ServiceHubProperties properties) {
+            return new McpTryCallService(akService, properties);
+        }
+
+        // ------------------------------------------------------ web 层（原包扫描，显式注册）
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpClientWebConfig mcpClientWebConfig(McpAkService akService) {
+            return new McpClientWebConfig(akService);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpAkController mcpAkController(McpAkService akService) {
+            return new McpAkController(akService);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpServiceController mcpServiceController(McpServiceHubService service,
+                                                         McpTryCallService tryCallService) {
+            return new McpServiceController(service, tryCallService);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpClientController mcpClientController(McpRegistry registry,
+                                                       com.zifang.z.mcp.core.properties.McpProperties properties,
+                                                       TransportSecurityGuard guard,
+                                                       org.springframework.beans.factory.ObjectProvider<McpAccessPolicy> policies) {
+            return new McpClientController(registry, properties, guard, policies);
+        }
+
+        /**
+         * 应用重启后重建注册：把所有 PUBLISHED 服务的工具重挂进 McpRegistry。
+         * 失败只记日志不挡启动（{@code rebuildSafely}），下一轮发布/停用/启用会再对账。
+         */
+        @Bean
+        public ApplicationRunner mcpServiceHubRegistryRebuild(ServiceHubToolRegistrar registrar) {
+            return args -> {
+                registrar.rebuildSafely();
+                log.info("z-mcp service-hub registry rebuild finished");
+            };
+        }
     }
 }

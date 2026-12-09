@@ -17,5 +17,10 @@ export default defineConfig({
       '@yuku123/z-frontend-common': resolve(workspaceRoot, 'z-frontend-common/src/index.js'),
     } : {},
   },
-  server: {port: 3029, fs: {allow: [localSiblings ? workspaceRoot : frontendRoot]}, proxy: {'/api': {target: 'http://localhost:8888', changeOrigin: true}}},
+  // API 代理目标默认本地 z-opc 全栈（8888）；联调独立 z-mcp-server 时用 API_PROXY_TARGET 覆盖
+  server: {
+    port: 3029,
+    fs: {allow: [localSiblings ? workspaceRoot : frontendRoot]},
+    proxy: {'/api': {target: process.env.API_PROXY_TARGET || 'http://localhost:8888', changeOrigin: true}},
+  },
 })
