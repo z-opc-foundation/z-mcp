@@ -320,8 +320,13 @@
                                     传来的 pinentry-mode 参数（插件自己会传 error，
                                     盖掉 wrapper 的 loopback ⇒ gpg 报 No pinentry），
                                     再以 loopback + passphrase 交给系统 gpg。
-                                 ③ 口令走环境变量名（gpg.passphraseEnvName），绝不进 argv。 -->
-                            <keyname>A403FCCFD7EF5DA6</keyname>
+                                 ③ 口令走环境变量名（gpg.passphraseEnvName），绝不进 argv。
+                                 ④ 2026-12-17：旧 RSA key A403FCCFD7EF5DA6 的私钥已不在本机
+                                    （z-msg 1.2.5 起同款换钥，见其 pom 注释），改用新 ed25519 key
+                                    D307A79EFCE36C7D5B14717A0D8BC938D935EF25（公钥已上传
+                                    keys.openpgp.org，Central Portal 从该 keyserver 拉公钥校验签名）。
+                                    本地发布时 GNUPGHOME 指向含该私钥的 keyring（z-msg/.gnupg）。 -->
+                            <keyname>D307A79EFCE36C7D5B14717A0D8BC938D935EF25</keyname>
                             <executable>${maven.multiModuleProjectDirectory}/_doc/003_script/gpg-with-passphrase.sh</executable>
                         </configuration>
                         <executions>
