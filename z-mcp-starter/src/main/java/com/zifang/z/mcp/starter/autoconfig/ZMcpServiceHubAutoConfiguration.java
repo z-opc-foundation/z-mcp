@@ -79,7 +79,11 @@ public class ZMcpServiceHubAutoConfiguration {
      */
     @Configuration
     @ConditionalOnBean(DataSource.class)
-    @MapperScan(basePackages = "com.zifang.z.mcp.core.servicehub.domain.mapper")
+    // 按名字绑定宿主主 factory：多模块宿主（如 z-opc all-in-one）同时存在十几个
+    // SqlSessionFactory bean，不指定 ref 时 MapperFactoryBean 按类型注入会因候选不唯一启动失败。
+    // 独立进程 / MyBatis-Plus 自动装配的宿主里主 factory 的 bean 名同样是 sqlSessionFactory。
+    @MapperScan(basePackages = "com.zifang.z.mcp.core.servicehub.domain.mapper",
+            sqlSessionFactoryRef = "sqlSessionFactory")
     static class ServiceHubDomain {
 
         private static final Logger log = LoggerFactory.getLogger(ZMcpServiceHubAutoConfiguration.class);
