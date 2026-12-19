@@ -164,6 +164,38 @@ public class ZMcpAutoConfiguration {
     }
 
     /**
+     * 通用 client 自动暴露：扫描容器里位于 {@code *.client*} 包下的 client bean，
+     * 把其可绑定的 public 方法自动注册成 MCP 工具（{@code 域名_方法名}）。
+     * 默认开启（matchIfMissing=true），{@code z.mcp.client-tools.enabled=false} 可整体关闭。
+     * 与注解式工具共用同一注册表与门面访问策略。
+     */
+    @Configuration
+    @ConditionalOnProperty(name = "z.mcp.client-tools.enabled", havingValue = "true",
+            matchIfMissing = true)
+    static class ClientToolsConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        public com.zifang.z.mcp.starter.mcp.McpClientAutoExposeRegistrar mcpClientAutoExposeRegistrar(
+                org.springframework.beans.factory.config.ConfigurableListableBeanFactory beanFactory,
+                McpRegistry registry) {
+            return new com.zifang.z.mcp.starter.mcp.McpClientAutoExposeRegistrar(beanFactory, registry);
+        }
+
+        /**
+         * 门面侧放行 client 自动暴露的工具：AK 已认证即允许调用 server=client 的工具。
+         * 独立成一个策略 bean（不写 @ConditionalOnMissingBean(McpAccessPolicy)），
+         * 避免被宿主已有的 kb/ontology/memory 白名单策略挤掉；OR 组合只扩展 client 域。
+         */
+        @Bean
+        @ConditionalOnMissingBean(com.zifang.z.mcp.starter.mcp.McpClientToolsAccessPolicy.class)
+        public com.zifang.z.mcp.starter.mcp.McpClientToolsAccessPolicy mcpClientToolsAccessPolicy(
+                McpRegistry registry) {
+            return new com.zifang.z.mcp.starter.mcp.McpClientToolsAccessPolicy(registry);
+        }
+    }
+
+    /**
      * 控制面按需挂载. 0.1.x 里 z-mcp-admin 既没被任何装配引用、也没被任何 pom 依赖,
      * 所以光靠这个 @ComponentScan 仍会扫一个不在 classpath 上的包而静默空转 ——
      * starter 现在真的依赖 z-mcp-admin, 开关才确实能开关东西.
