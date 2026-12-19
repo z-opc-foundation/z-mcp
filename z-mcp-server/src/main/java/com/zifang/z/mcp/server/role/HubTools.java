@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.zifang.util.core.lang.StringUtil;
 
 /**
  * {@code hub} 角色的目录服务工具 —— 服务中心对客户端提供的"关于目录本身"的两条能力.
@@ -102,6 +103,6 @@ public class HubTools {
     }
 
     private static String nullToEmpty(String s) {
-        return s == null ? "" : s;
+        return StringUtil.nullToEmpty(s);
     }
 }

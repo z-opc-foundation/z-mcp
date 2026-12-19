@@ -47,6 +47,10 @@
             <groupId>io.github.yuku123</groupId>
             <artifactId>z-util-parser-json</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.github.yuku123</groupId>
+            <artifactId>z-util-core</artifactId>
+        </dependency>
         <!--
           服务定义域(servicehub)的持久化底座. 版本由 parent 链地板下发(z-boot-parent:1.2.6 的
           mybatis-plus.version=3.5.7, 与 z-kb/z-memory 同一格), 本仓不写死.

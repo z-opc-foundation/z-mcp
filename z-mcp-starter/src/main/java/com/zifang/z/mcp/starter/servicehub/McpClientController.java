@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.zifang.util.core.lang.StringUtil;
 
 /**
  * MCP 客户端门面（future-brain /v1/client/mcp 的移植）：给外部 MCP 客户端
@@ -314,10 +315,6 @@ public class McpClientController {
     }
 
     private static String trimToNull(String value) {
-        if (!StringUtils.hasText(value)) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
+        return StringUtil.trimToNull(value);
     }
 }

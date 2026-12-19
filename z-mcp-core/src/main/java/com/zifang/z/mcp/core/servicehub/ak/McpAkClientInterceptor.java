@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
+import com.zifang.util.core.lang.StringUtil;
 
 /**
  * MCP 客户端门面（/api/mcp/v1/client/mcp）的 AK 校验与归属主体还原
@@ -82,8 +83,7 @@ public class McpAkClientInterceptor implements HandlerInterceptor {
     }
 
     private String trimToNull(String value) {
-        String trimmed = value == null ? "" : value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
+        return StringUtil.trimToNull(value);
     }
 
     /** 门面路径不经过租户拦截器，写入的上下文必须在这里对称回收，防线程复用串身份。 */

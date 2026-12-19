@@ -139,8 +139,18 @@
                  里 com/zifang/util/json 是空的, 两边包空间不重叠。 -->
             <dependency>
                 <groupId>io.github.yuku123</groupId>
+                <artifactId>z-util-core</artifactId>
+                <version>1.2.15</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.yuku123</groupId>
                 <artifactId>z-util-parser-json</artifactId>
-                <version>1.2.8</version>
+                <version>1.2.15</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.yuku123</groupId>
+                <artifactId>z-util-dsl-kernel</artifactId>
+                <version>1.2.15</version>
             </dependency>
             <!-- spring-boot-dependencies 的 import 删掉：地板已经 import 同一格
                  spring-boot-dependencies:2.7.18（z-boot-dependencies/pom.xml:42、224-228），
