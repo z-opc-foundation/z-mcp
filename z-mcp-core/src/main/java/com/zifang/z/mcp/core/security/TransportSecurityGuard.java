@@ -6,6 +6,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.zifang.util.core.lang.StringUtil;
 
 /**
  * 传输层安全校验 — 对应协议里三条 MUST:
@@ -70,7 +71,7 @@ public class TransportSecurityGuard {
     }
 
     private static String trim(String value) {
-        return value == null || value.trim().isEmpty() ? null : value.trim();
+        return StringUtil.trimToNull(value);
     }
 
     /**

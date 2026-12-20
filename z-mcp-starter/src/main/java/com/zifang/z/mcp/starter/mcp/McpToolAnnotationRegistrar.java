@@ -22,6 +22,7 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.TypeVariable;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import com.zifang.util.core.lang.StringUtil;
 
 /**
  * 注解式工具注册器（future-brain McpToolRegistry 的移植）：单例就绪后扫描容器里
@@ -249,6 +250,6 @@ public class McpToolAnnotationRegistrar implements SmartInitializingSingleton {
     }
 
     private static String trim(String value) {
-        return value == null ? "" : value.trim();
+        return StringUtil.trimToEmpty(value);
     }
 }

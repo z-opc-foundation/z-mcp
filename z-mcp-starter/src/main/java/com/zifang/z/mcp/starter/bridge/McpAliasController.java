@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.zifang.util.core.lang.StringUtil;
 
 /**
  * 前端别名控制器 (2026-10-03 自 z-opc main-starter 的 E2EAliasController MCP 段平移):
@@ -200,7 +201,7 @@ public class McpAliasController {
     }
 
     private static String asString(Object value) {
-        return value == null ? null : String.valueOf(value);
+        return StringUtil.toString(value);
     }
 
     /** schema 来自外部 server 的 tools/list，单个坏 schema 不能顶掉整张工具表，降级为 null。 */

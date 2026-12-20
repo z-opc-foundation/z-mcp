@@ -12,6 +12,7 @@ import org.springframework.util.StringUtils;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.zifang.util.core.lang.StringUtil;
 
 /**
  * 上游鉴权装配（future-brain McpUpstreamAuth 的移植）：Cookie / AK 直接成请求头；
@@ -152,7 +153,7 @@ public class McpUpstreamAuth {
     }
 
     private static String trim(String value) {
-        return value == null ? "" : value.trim();
+        return StringUtil.trimToEmpty(value);
     }
 
     private static ServiceHubException unavailable() {
