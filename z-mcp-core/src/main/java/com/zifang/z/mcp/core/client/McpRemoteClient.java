@@ -1,6 +1,7 @@
 package com.zifang.z.mcp.core.client;
 
 import com.zifang.z.mcp.api.dto.CallToolResult;
+import com.zifang.util.core.lang.StringUtil;
 import com.zifang.z.mcp.api.dto.ContentBlock;
 import com.zifang.z.mcp.api.dto.McpToolDto;
 import com.zifang.z.mcp.api.dto.ToolAnnotations;
@@ -292,7 +293,7 @@ public class McpRemoteClient {
      * <p>202/空体返回 null, 由调用方判断是否可接受.
      */
     private Object parseEnvelope(JsonRpcExchange.Response res) throws IOException {
-        String body = res.body() == null ? "" : res.body().trim();
+        String body = StringUtil.trimToEmpty(res.body());
         if (body.isEmpty()) return null;
         String contentType = res.contentType();
         if (contentType != null && contentType.toLowerCase().contains("text/event-stream")) {
