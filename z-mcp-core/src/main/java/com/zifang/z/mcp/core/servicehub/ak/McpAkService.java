@@ -1,6 +1,7 @@
 package com.zifang.z.mcp.core.servicehub.ak;
 
 import com.zifang.z.mcp.core.servicehub.ServiceHubException;
+import com.zifang.util.core.lang.StringUtil;
 import com.zifang.z.mcp.core.servicehub.ServiceHubStatusCode;
 import org.springframework.util.StringUtils;
 
@@ -67,8 +68,8 @@ public class McpAkService {
         row.setTenantCode(tenant);
         row.setOwnerType(type);
         row.setOwnerId(ownerId.trim());
-        row.setOwnerName(ownerName == null ? "" : ownerName.trim());
-        row.setDescription(description == null ? "" : description.trim());
+        row.setOwnerName(StringUtil.trimToEmpty(ownerName));
+        row.setDescription(StringUtil.trimToEmpty(description));
         row.setCreateTime(LocalDateTime.now());
         row.setUpdateTime(LocalDateTime.now());
         row.setCreateBy(actor);
