@@ -76,7 +76,7 @@ public class McpClientController {
                                          @RequestBody(required = false) String body) {
         // 1) 传输层闸：Origin/Host（bearer 白名单有意不参与，见类注释）
         TransportSecurityGuard.Violation violation = guard.checkTransport(
-                trimToNull(request.getHeader("Origin")), guard.effectiveHost(request));
+                StringUtil.trimToNull(request.getHeader("Origin")), guard.effectiveHost(request));
         if (violation != null) {
             return transportDenied(violation);
         }
@@ -314,7 +314,4 @@ public class McpClientController {
         return out.toString();
     }
 
-    private static String trimToNull(String value) {
-        return StringUtil.trimToNull(value);
-    }
 }
