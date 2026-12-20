@@ -12,6 +12,12 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.util.ReflectionUtils;
 
+import java.io.Closeable;
+import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.Reader;
+import java.io.Writer;
 import java.lang.reflect.Array;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.InvocationTargetException;
@@ -77,12 +83,62 @@ public class McpClientAutoExposeRegistrar implements SmartInitializingSingleton 
             "listConcepts", "resolve"
     };
 
+    /**
+     * 未命中 {@code *.client*} 包规则、但作为中间件业务门面应暴露的已知门面白名单。
+     *
+     * <p>按「精确 FQCN + 包名 + 简单类名」三重匹配，避免同名类（或挪包后的同名类）被误暴露；
+     * z-mcp-starter 不引入这些仓的编译依赖，只靠类名识别（运行时宿主 classpath 上有才命中）。
+     */
+    private static final Map<String, FacadeSpec> FACADE_WHITELIST =
+            new LinkedHashMap<String, FacadeSpec>();
+
+    static {
+        whitelistFacade("com.zifang.z.oss.spring.template", "OssTemplate", "oss");
+        whitelistFacade("com.zifang.z.mq.spring.template", "ZmqTemplate", "zmq");
+        whitelistFacade("com.zifang.z.mq.client.producer", "DefaultMQProducer", "mq");
+        whitelistFacade("com.zifang.z.search.core", "SearchEngine", "search");
+        whitelistFacade("com.zifang.z.llm.gateway.core.service", "ChatGatewayService", "chat");
+        whitelistFacade("com.zifang.z.llm.gateway.core.service", "EmbeddingService", "embedding");
+        whitelistFacade("com.zifang.z.llm.gateway.core.service", "RerankService", "rerank");
+        whitelistFacade("com.zifang.z.vector.core", "InMemoryVectorStore", "vector");
+    }
+
+    private static void whitelistFacade(String packageName, String simpleName, String domain) {
+        String fqcn = packageName + "." + simpleName;
+        FACADE_WHITELIST.put(fqcn, new FacadeSpec(packageName, simpleName, domain));
+    }
+
+    /** 门面白名单条目：包名/类名/领域名。 */
+    static final class FacadeSpec {
+        final String packageName;
+        final String simpleName;
+        final String domain;
+
+        FacadeSpec(String packageName, String simpleName, String domain) {
+            this.packageName = packageName;
+            this.simpleName = simpleName;
+            this.domain = domain;
+        }
+    }
+
     private final ConfigurableListableBeanFactory beanFactory;
     private final McpRegistry registry;
+    private final boolean facadesEnabled;
 
     public McpClientAutoExposeRegistrar(ConfigurableListableBeanFactory beanFactory, McpRegistry registry) {
+        this(beanFactory, registry, true);
+    }
+
+    public McpClientAutoExposeRegistrar(ConfigurableListableBeanFactory beanFactory, McpRegistry registry,
+                                        boolean facadesEnabled) {
         this.beanFactory = beanFactory;
         this.registry = registry;
+        this.facadesEnabled = facadesEnabled;
+    }
+
+    /** 门面白名单开关（{@code z.mcp.client-tools.facades-enabled}，默认 true）。 */
+    public boolean isFacadesEnabled() {
+        return facadesEnabled;
     }
 
     @Override
@@ -97,8 +153,13 @@ public class McpClientAutoExposeRegistrar implements SmartInitializingSingleton 
                 continue;
             }
             Class<?> userType = userClass(declaredType);
-            if (!isClientCandidate(userType)) {
-                continue;
+            if (!isCandidate(userType)) {
+                // @Bean 方法声明成接口时（如 z-vector 的 VectorStore vectorStore() 返回 InMemoryVectorStore），
+                // declaredType 只是接口。此时查已创建的单例拿真实实现类再判一次（不主动触发 lazy bean 创建）。
+                userType = actualSingletonType(beanName);
+                if (userType == null || !isCandidate(userType)) {
+                    continue;
+                }
             }
             try {
                 Object bean = beanFactory.getBean(beanName);
@@ -119,14 +180,28 @@ public class McpClientAutoExposeRegistrar implements SmartInitializingSingleton 
         }
     }
 
+    private Class<?> actualSingletonType(String beanName) {
+        Object singleton;
+        try {
+            singleton = beanFactory.getSingleton(beanName);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (singleton == null) {
+            return null;
+        }
+        Class<?> target = AopUtils.getTargetClass(singleton);
+        return target == null ? userClass(singleton.getClass()) : target;
+    }
+
     /** 注册一个 client bean 的全部可绑定 public 方法，返回成功注册的工具数。 */
     public int registerBean(Object bean) {
         Class<?> targetClass = AopUtils.getTargetClass(bean);
         if (targetClass == null) {
             targetClass = bean.getClass();
         }
-        Class<?> apiType = resolveApiType(targetClass);
-        if (apiType == null || !isClientCandidate(apiType)) {
+        Class<?> apiType = resolveExposedType(targetClass);
+        if (apiType == null || !isCandidate(apiType)) {
             return 0;
         }
         String domain = domainOf(apiType);
@@ -192,6 +267,22 @@ public class McpClientAutoExposeRegistrar implements SmartInitializingSingleton 
             return null;
         }
         return org.springframework.util.ClassUtils.getUserClass(type);
+    }
+
+    /** 白名单门面判定：只认「精确 FQCN（包名 + 简单类名）」且开关打开。 */
+    static FacadeSpec facadeOf(Class<?> type) {
+        if (type == null || type.isAnnotation() || type.isEnum() || type.isPrimitive()
+                || type.isInterface() || type.isArray()) {
+            return null;
+        }
+        Package pkg = type.getPackage();
+        String pkgName = pkg == null ? "" : pkg.getName();
+        Class<?> topLevel = type;
+        while (topLevel.getEnclosingClass() != null) {
+            topLevel = topLevel.getEnclosingClass();
+        }
+        String simple = topLevel.getSimpleName();
+        return FACADE_WHITELIST.get(pkgName + "." + simple);
     }
 
     /** 位于 client 包下的业务 client 类型。 */
@@ -271,7 +362,28 @@ public class McpClientAutoExposeRegistrar implements SmartInitializingSingleton 
         return targetClass;
     }
 
+    /** 门面是否应暴露：开关打开 + 类命中白名单。供 afterSingletonsInstantiated 前置过滤。 */
+    private boolean isFacadeCandidate(Class<?> type) {
+        return facadesEnabled && facadeOf(type) != null;
+    }
+
+    private boolean isCandidate(Class<?> type) {
+        return isClientCandidate(type) || isFacadeCandidate(type);
+    }
+
+    /** 解析实际暴露的 API 类型：门面白名单优先（按类本身，不抽接口）。 */
+    private Class<?> resolveExposedType(Class<?> targetClass) {
+        if (facadesEnabled && facadeOf(targetClass) != null) {
+            return targetClass;
+        }
+        return resolveApiType(targetClass);
+    }
+
     static String domainOf(Class<?> apiType) {
+        FacadeSpec facade = facadeOf(apiType);
+        if (facade != null) {
+            return facade.domain;
+        }
         String simple = apiType.getSimpleName();
         if (simple.startsWith("Remote") && simple.length() > "Remote".length()
                 && Character.isUpperCase(simple.charAt("Remote".length()))) {
@@ -330,7 +442,21 @@ public class McpClientAutoExposeRegistrar implements SmartInitializingSingleton 
         if (method.getDeclaringClass() == Object.class) {
             return false;
         }
+        if (!isBindableReturnType(method.getReturnType())) {
+            return false;
+        }
         return !SKIP_METHODS.contains(method.getName());
+    }
+
+    /** 返回流/资源句柄的方法无法表达成 JSON 结果（OssTemplate.getObject 返回 InputStream 等）。 */
+    private static boolean isBindableReturnType(Class<?> returnType) {
+        if (returnType == null || returnType == void.class || returnType == Void.class) {
+            return true;
+        }
+        return !(InputStream.class.isAssignableFrom(returnType)
+                || OutputStream.class.isAssignableFrom(returnType)
+                || Reader.class.isAssignableFrom(returnType)
+                || Writer.class.isAssignableFrom(returnType));
     }
 
     private static boolean isReadOnly(String methodName) {
@@ -428,6 +554,16 @@ public class McpClientAutoExposeRegistrar implements SmartInitializingSingleton 
             }
             if (c == Class.class || Throwable.class.isAssignableFrom(c)) {
                 throw new IllegalArgumentException("参数类型不可绑定: " + c.getName());
+            }
+            // 流式/资源/句柄类参数无法从 JSON 绑定：InputStream/OutputStream 是类不是接口，
+            // 必须在这里显式拦截（Consumer/Runnable 等函数式接口走上面的 isInterface 分支）。
+            if (InputStream.class.isAssignableFrom(c) || OutputStream.class.isAssignableFrom(c)
+                    || Reader.class.isAssignableFrom(c) || Writer.class.isAssignableFrom(c)
+                    || Closeable.class.isAssignableFrom(c) || AutoCloseable.class.isAssignableFrom(c)
+                    || File.class.isAssignableFrom(c) || java.nio.file.Path.class.isAssignableFrom(c)
+                    || Thread.class.isAssignableFrom(c) || ClassLoader.class.isAssignableFrom(c)
+                    || Process.class.isAssignableFrom(c)) {
+                throw new IllegalArgumentException("流/资源参数不可绑定: " + c.getName());
             }
             if (c.isArray() && (c.getComponentType() == byte.class || c.getComponentType() == Byte.class)) {
                 throw new IllegalArgumentException("二进制参数不暴露: " + c.getName());

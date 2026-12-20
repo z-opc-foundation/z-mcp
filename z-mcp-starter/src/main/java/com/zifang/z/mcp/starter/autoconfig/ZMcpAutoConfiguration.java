@@ -178,8 +178,11 @@ public class ZMcpAutoConfiguration {
         @ConditionalOnMissingBean
         public com.zifang.z.mcp.starter.mcp.McpClientAutoExposeRegistrar mcpClientAutoExposeRegistrar(
                 org.springframework.beans.factory.config.ConfigurableListableBeanFactory beanFactory,
-                McpRegistry registry) {
-            return new com.zifang.z.mcp.starter.mcp.McpClientAutoExposeRegistrar(beanFactory, registry);
+                McpRegistry registry,
+                @org.springframework.beans.factory.annotation.Value(
+                        "${z.mcp.client-tools.facades-enabled:true}") boolean facadesEnabled) {
+            return new com.zifang.z.mcp.starter.mcp.McpClientAutoExposeRegistrar(
+                    beanFactory, registry, facadesEnabled);
         }
 
         /**
