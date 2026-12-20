@@ -1,6 +1,7 @@
 package com.zifang.z.mcp.core.servicehub.service;
 
 import com.zifang.z.mcp.core.servicehub.ServiceHubException;
+import com.zifang.util.core.lang.StringUtil;
 import com.zifang.z.mcp.core.servicehub.ServiceHubStatusCode;
 import com.zifang.z.mcp.core.servicehub.executor.McpUpstreamExecutor;
 
@@ -63,7 +64,7 @@ public final class McpServiceConfigValidator {
             fail("配置必须是 JSON 对象");
         }
         Object baseUrlValue = config.get("baseUrl");
-        String baseUrl = baseUrlValue == null ? null : String.valueOf(baseUrlValue).trim();
+        String baseUrl = StringUtil.trim(StringUtil.toString(baseUrlValue));
         Object tools = config.get("tools");
         if (baseUrl == null || baseUrl.isEmpty() || !BASE_URL.matcher(baseUrl).matches()) {
             fail("上游基址须为 http(s) URL");
