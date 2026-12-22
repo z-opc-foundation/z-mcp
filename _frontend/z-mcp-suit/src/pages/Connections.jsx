@@ -387,7 +387,7 @@ function ManageTab() {
                     size="small"
                     rowKey="code"
                     loading={loading}
-                    pagination={{pageSize: 10, showTotal: (total) => `共 ${total} 个服务`}}
+                    pagination={{pageSize: 10, showTotal: (total) => `共 ${total} 个服务`, showSizeChanger: true }}
                     dataSource={services}
                     columns={[
                         {title: '服务', dataIndex: 'name', width: 180},
