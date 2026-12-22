@@ -2,6 +2,8 @@ package com.zifang.z.mcp.core.servicehub.executor;
 
 import com.zifang.z.mcp.core.json.Wire;
 import com.zifang.z.mcp.core.servicehub.ServiceHubProperties;
+import com.zifang.z.mcp.core.servicehub.security.McpEgressGuard;
+import com.zifang.util.core.lang.StringUtil;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -19,23 +21,36 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 上游 HTTP 执行器（future-brain McpUpstreamExecutor 的移植）：按工具模板拼装请求，
- * 占位 {@code {点号路径}} 可落在 path/query/header/body 任意层——整串占位按参数原始类型
- * 替换（对象/数组保持结构），混排占位按文本展开。
+ * 上游 HTTP 执行器：按工具模板拼装请求，占位可落在 path/query/header/body 任意层——
+ * 入参写 {点号路径}，出栈身份写 ${名字}（鉴权装配层已并入参数，同名时身份值优先）；
+ * 整串占位按参数原始类型替换（对象/数组保持结构），混排占位按文本展开。
+ * 鉴权头由调用方装配后传入，晚于工具头写入以覆盖同名头；凭据值不进错误文案与返回对象。
  *
- * <p>与 FB 的差异只有一处：配置取新扁平形态 {@code {baseUrl, tools:[{...,method,path,...}]}}，
- * FB 是 {@code {upstream:{baseUrl}, tools:[{...,http:{...}}]}}。Cookie 由调用方解密后注入；
- * 凭据值任何情况下不进入错误文案与返回对象。HTTP 客户端与本仓 HttpJsonRpcExchange 同款
- * （JDK HttpURLConnection），JSON 读写一律走 Wire（主源码零 Jackson）。
+ * <p>配置取扁平形态 {baseUrl, tools:[{...,method,path,...}]}；出站地址在发请求前
+ * 过 {@link McpEgressGuard} 运行时校验，且禁止跟随重定向（防 SSRF 绕白名单）。
  */
 public class McpUpstreamExecutor {
 
-    static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\}");
+    /** 入参占位 {名字}；前面是 $ 的 ${名字} 属于出栈身份引用，不算入参。 */
+    static final Pattern PLACEHOLDER = Pattern.compile("(?<!\\$)\\{([A-Za-z0-9_.\\-]+)\\}");
+
+    /** 出栈身份引用 ${名字}，由鉴权装配层解析取值（AK 头名 / cookie / session）。 */
+    static final Pattern INJECT_REF = Pattern.compile("\\$\\{([A-Za-z0-9_.\\-]+)\\}");
+
+    /** 替换阶段两类引用统一匹配。 */
+    private static final Pattern REFERENCE = Pattern.compile("\\$?\\{([A-Za-z0-9_.\\-]+)\\}");
 
     private final ServiceHubProperties properties;
+    private final McpEgressGuard egressGuard;
 
     public McpUpstreamExecutor(ServiceHubProperties properties) {
         this.properties = properties;
+        this.egressGuard = new McpEgressGuard(properties);
+    }
+
+    /** 目标地址安全校验（供连接测试在握手前给出明确拒绝原因）。 */
+    public void validateEgress(String url) {
+        egressGuard.validateRuntime(url);
     }
 
     /**
@@ -52,7 +67,7 @@ public class McpUpstreamExecutor {
 
     /**
      * 单工具执行：service 为整份配置（baseUrl+tools），tool 为其中一条工具定义；
-     * authHeaders 为上游鉴权请求头（Cookie / X-Z-AK 等，由 McpUpstreamAuth 装配），可空。
+     * authHeaders 为上游鉴权请求头（Cookie / AK 等，由 McpUpstreamAuth 装配），可空。
      */
     public UpstreamResult exchange(Map<String, Object> service, Map<String, Object> tool,
                                    Map<String, Object> arguments,
@@ -73,7 +88,10 @@ public class McpUpstreamExecutor {
             url.append('?').append(query);
         }
 
-        HttpURLConnection connection = (HttpURLConnection) new URL(url.toString()).openConnection();
+        String target = url.toString();
+        egressGuard.validateRuntime(target);
+        HttpURLConnection connection = (HttpURLConnection) new URL(target).openConnection();
+        connection.setInstanceFollowRedirects(false);
         connection.setRequestMethod(method);
         connection.setConnectTimeout(properties.getUpstreamConnectTimeoutMillis());
         connection.setReadTimeout(properties.getUpstreamReadTimeoutMillis());
@@ -95,6 +113,35 @@ public class McpUpstreamExecutor {
             } finally {
                 out.close();
             }
+        }
+        return readResponse(connection);
+    }
+
+    /** 直发 JSON POST：连接测试等不改模板的场景复用同一套超时与截断策略。 */
+    public UpstreamResult postJson(String url, Map<String, String> headers, byte[] payload)
+            throws IOException {
+        egressGuard.validateRuntime(url);
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(properties.getUpstreamConnectTimeoutMillis());
+        connection.setReadTimeout(properties.getUpstreamReadTimeoutMillis());
+        connection.setRequestProperty("Content-Type", "application/json");
+        connection.setRequestProperty("Accept", "application/json");
+        if (headers != null) {
+            for (Map.Entry<String, String> header : headers.entrySet()) {
+                if (header.getKey() != null && !header.getKey().isEmpty()
+                        && header.getValue() != null && !header.getValue().isEmpty()) {
+                    connection.setRequestProperty(header.getKey(), header.getValue());
+                }
+            }
+        }
+        connection.setDoOutput(true);
+        OutputStream out = connection.getOutputStream();
+        try {
+            out.write(payload);
+        } finally {
+            out.close();
         }
         return readResponse(connection);
     }
@@ -175,7 +222,7 @@ public class McpUpstreamExecutor {
 
     /** 文本中的占位替换；pathSegment=true 时仅对替换进来的值做 URL 段编码，模板原文不动。 */
     String substituteText(String template, Map<String, Object> arguments, boolean pathSegment) {
-        Matcher matcher = PLACEHOLDER.matcher(template);
+        Matcher matcher = REFERENCE.matcher(template);
         StringBuilder out = new StringBuilder();
         int last = 0;
         while (matcher.find()) {
@@ -196,14 +243,24 @@ public class McpUpstreamExecutor {
     Object substituteNode(Object node, Map<String, Object> arguments) {
         if (node instanceof String) {
             String template = (String) node;
-            Matcher matcher = PLACEHOLDER.matcher(template);
+            Matcher matcher = REFERENCE.matcher(template);
             if (matcher.find() && matcher.start() == 0 && matcher.end() == template.length()) {
-                return resolve(arguments, matcher.group(1));
+                Object resolved = resolve(arguments, matcher.group(1));
+                return resolved == null ? null : deepCopy(resolved);
             }
-            return substituteText(template, arguments, false);
+            Matcher all = REFERENCE.matcher(template);
+            StringBuilder out = new StringBuilder();
+            int last = 0;
+            while (all.find()) {
+                out.append(template, last, all.start())
+                        .append(text(resolve(arguments, all.group(1)), ""));
+                last = all.end();
+            }
+            out.append(template.substring(last));
+            return out.toString();
         }
         if (node instanceof Map) {
-            Map<String, Object> copy = new java.util.LinkedHashMap<String, Object>();
+            Map<String, Object> copy = new LinkedHashMap<String, Object>();
             for (Map.Entry<?, ?> field : ((Map<?, ?>) node).entrySet()) {
                 copy.put(String.valueOf(field.getKey()),
                         substituteNode(field.getValue(), arguments));
@@ -214,6 +271,25 @@ public class McpUpstreamExecutor {
             List<Object> copy = new ArrayList<Object>();
             for (Object item : (List<?>) node) {
                 copy.add(substituteNode(item, arguments));
+            }
+            return copy;
+        }
+        return node;
+    }
+
+    /** 结构值浅拷贝（Map/List），防模板替换后甲方入参对象被后续修改串联污染。 */
+    private static Object deepCopy(Object node) {
+        if (node instanceof Map) {
+            Map<String, Object> copy = new LinkedHashMap<String, Object>();
+            for (Map.Entry<?, ?> field : ((Map<?, ?>) node).entrySet()) {
+                copy.put(String.valueOf(field.getKey()), deepCopy(field.getValue()));
+            }
+            return copy;
+        }
+        if (node instanceof List) {
+            List<Object> copy = new ArrayList<Object>();
+            for (Object item : (List<?>) node) {
+                copy.add(deepCopy(item));
             }
             return copy;
         }
@@ -261,39 +337,48 @@ public class McpUpstreamExecutor {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
-    /** 供校验器复用：提取工具模板中引用的全部占位路径（path/query/headers/body，去重保序）。 */
+    /** 供校验器复用：提取工具模板中引用的全部入参占位路径（path/query/headers/body，去重保序）。 */
     public static List<String> placeholders(Map<String, Object> tool) {
+        return refs(tool, PLACEHOLDER);
+    }
+
+    /** 供校验器复用：提取工具模板中引用的全部出栈身份引用名（去重保序）。 */
+    public static List<String> injectRefs(Map<String, Object> tool) {
+        return refs(tool, INJECT_REF);
+    }
+
+    private static List<String> refs(Map<String, Object> tool, Pattern pattern) {
         List<String> found = new ArrayList<String>();
-        collect(text(tool == null ? null : tool.get("path"), ""), found);
-        collectAll(tool == null ? null : tool.get("query"), found);
-        collectAll(tool == null ? null : tool.get("headers"), found);
-        collectAll(tool == null ? null : tool.get("body"), found);
+        collect(text(tool == null ? null : tool.get("path"), ""), pattern, found);
+        collectAll(tool == null ? null : tool.get("query"), pattern, found);
+        collectAll(tool == null ? null : tool.get("headers"), pattern, found);
+        collectAll(tool == null ? null : tool.get("body"), pattern, found);
         return found;
     }
 
-    private static void collectAll(Object node, List<String> found) {
+    private static void collectAll(Object node, Pattern pattern, List<String> found) {
         if (node == null) {
             return;
         }
         if (node instanceof String) {
-            collect((String) node, found);
+            collect((String) node, pattern, found);
             return;
         }
         if (node instanceof Map) {
             for (Object value : ((Map<?, ?>) node).values()) {
-                collectAll(value, found);
+                collectAll(value, pattern, found);
             }
             return;
         }
         if (node instanceof List) {
             for (Object item : (List<?>) node) {
-                collectAll(item, found);
+                collectAll(item, pattern, found);
             }
         }
     }
 
-    private static void collect(String text, List<String> found) {
-        Matcher matcher = PLACEHOLDER.matcher(text);
+    private static void collect(String text, Pattern pattern, List<String> found) {
+        Matcher matcher = pattern.matcher(text == null ? "" : text);
         while (matcher.find()) {
             if (!found.contains(matcher.group(1))) {
                 found.add(matcher.group(1));

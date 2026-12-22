@@ -42,8 +42,14 @@ public class McpServiceEntity {
     /** 服务说明 */
     private String description;
 
+    /** 创建人展示名，清单归属列用；存量行可空 */
+    private String createName;
+
     /** DRAFT 草稿 / PUBLISHED 已发布 / DISABLED 停用 */
     private String status;
+
+    /** 乐观锁版本号：每次配置或状态写入自增 */
+    private Integer revision;
 
     /** 草稿配置 JSON：{baseUrl, tools:[{name,description,schema,method,path,query,headers,body}]} */
     private String draftConfig;
@@ -84,6 +90,10 @@ public class McpServiceEntity {
 
     /** 更新人（X-User-Id，缺省 system） */
     private String updateBy;
+
+    /** 逻辑删除：0 正常 / 1 回收站 */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private Integer isDeleted;
 
     public Long getId() {
         return id;
@@ -219,5 +229,29 @@ public class McpServiceEntity {
 
     public void setUpdateBy(String updateBy) {
         this.updateBy = updateBy;
+    }
+
+    public String getCreateName() {
+        return createName;
+    }
+
+    public void setCreateName(String createName) {
+        this.createName = createName;
+    }
+
+    public Integer getRevision() {
+        return revision;
+    }
+
+    public void setRevision(Integer revision) {
+        this.revision = revision;
+    }
+
+    public Integer getIsDeleted() {
+        return isDeleted;
+    }
+
+    public void setIsDeleted(Integer isDeleted) {
+        this.isDeleted = isDeleted;
     }
 }

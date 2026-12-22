@@ -45,6 +45,7 @@ class McpUpstreamExecutorTest {
     @BeforeEach
     void setUp() throws Exception {
         properties = new ServiceHubProperties();
+        properties.setEgressAllowedHosts(java.util.Collections.singletonList("127.0.0.1"));
         executor = new McpUpstreamExecutor(properties);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {

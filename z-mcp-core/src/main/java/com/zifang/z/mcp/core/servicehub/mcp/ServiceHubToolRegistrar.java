@@ -2,6 +2,7 @@ package com.zifang.z.mcp.core.servicehub.mcp;
 
 import com.zifang.z.mcp.core.json.Wire;
 import com.zifang.z.mcp.core.registry.McpRegistry;
+import com.zifang.z.mcp.core.servicehub.ServiceHubCallAuditor;
 import com.zifang.z.mcp.core.servicehub.ServiceHubProperties;
 import com.zifang.z.mcp.core.servicehub.domain.McpServiceDataService;
 import com.zifang.z.mcp.core.servicehub.domain.McpServiceEntity;
@@ -47,6 +48,8 @@ public class ServiceHubToolRegistrar implements DisposableBean {
     private final McpUpstreamExecutor executor;
     private final McpUpstreamAuth auth;
     private final ServiceHubProperties properties;
+    /** 工具调用审计回调（可空，旁路失败不影响调用结果）。 */
+    private final ServiceHubCallAuditor auditor;
     /** 工具名（配置里的 name）→ 已注册的生效名，用于重发布时先注销再注册。 */
     private final Map<String, String> registered = new ConcurrentHashMap<String, String>();
     /** 生效名 → 归属服务，调用时按它取库。 */
@@ -56,11 +59,30 @@ public class ServiceHubToolRegistrar implements DisposableBean {
     public ServiceHubToolRegistrar(McpRegistry registry, McpServiceDataService data,
                                    McpUpstreamExecutor executor, McpUpstreamAuth auth,
                                    ServiceHubProperties properties) {
+        this(registry, data, executor, auth, properties, null);
+    }
+
+    public ServiceHubToolRegistrar(McpRegistry registry, McpServiceDataService data,
+                                   McpUpstreamExecutor executor, McpUpstreamAuth auth,
+                                   ServiceHubProperties properties, ServiceHubCallAuditor auditor) {
         this.registry = registry;
         this.data = data;
         this.executor = executor;
         this.auth = auth;
         this.properties = properties;
+        this.auditor = auditor;
+    }
+
+    /** 按配置里的工具名（或注册后的生效名）查归属服务；未受本域绑定返回 null。 */
+    public Binding resolve(String toolName) {
+        if (toolName == null) {
+            return null;
+        }
+        String effective = registered.get(toolName);
+        if (effective == null) {
+            effective = toolName;
+        }
+        return bindings.get(effective);
     }
 
     /** 全量对账注册表：注销已消失/变更的工具名，先注销再注册当前清单。 */
@@ -152,6 +174,18 @@ public class ServiceHubToolRegistrar implements DisposableBean {
 
         @Override
         public Object execute(Map<String, Object> arguments) throws Exception {
+            long started = System.currentTimeMillis();
+            try {
+                Object value = executeInternal(arguments);
+                audit(true, null, System.currentTimeMillis() - started);
+                return value;
+            } catch (RuntimeException e) {
+                audit(false, e.getMessage(), System.currentTimeMillis() - started);
+                throw e;
+            }
+        }
+
+        private Object executeInternal(Map<String, Object> arguments) throws Exception {
             McpServiceEntity row = data.byCode(binding.tenant, binding.serviceCode, false);
             if (row == null || !McpServiceEntity.STATUS_PUBLISHED.equals(row.getStatus())) {
                 throw new IllegalStateException("工具已下线或不存在");
@@ -183,6 +217,21 @@ public class ServiceHubToolRegistrar implements DisposableBean {
                 throw new IllegalStateException("上游调用失败：网络错误或超时");
             } catch (IllegalArgumentException e) {
                 throw new IllegalStateException("工具参数无效：" + e.getMessage());
+            }
+        }
+
+        /** 审计旁路：失败只记日志，不影响调用结果。 */
+        private void audit(boolean success, String error, long durationMs) {
+            if (auditor == null) {
+                return;
+            }
+            try {
+                String message = error == null ? null
+                        : (error.length() > 500 ? error.substring(0, 500) : error);
+                auditor.record(binding.getTenant(), binding.getServiceCode(), name,
+                        success, message, Math.max(0L, durationMs));
+            } catch (RuntimeException e) {
+                log.warn("MCP 工具调用审计失败: {}", e.getMessage());
             }
         }
     }
@@ -239,7 +288,7 @@ public class ServiceHubToolRegistrar implements DisposableBean {
         private final String tenant;
         private final String serviceCode;
 
-        Binding(String tenant, String serviceCode) {
+        public Binding(String tenant, String serviceCode) {
             this.tenant = tenant;
             this.serviceCode = serviceCode;
         }

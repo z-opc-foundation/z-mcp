@@ -9,21 +9,28 @@ import com.zifang.z.mcp.core.servicehub.executor.UpstreamResult;
 import com.zifang.z.mcp.core.servicehub.service.param.ServiceSaveParam;
 import org.springframework.util.StringUtils;
 
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import com.zifang.util.core.lang.StringUtil;
 
 /**
- * 上游鉴权装配（future-brain McpUpstreamAuth 的移植）：Cookie / AK 直接成请求头；
- * 账密走 {@link UpstreamLoginClient} 换会话 Cookie，会话按租户+服务缓存在本实例内存，
- * TTL 到期或上游 401/403 时重登重试一次。明文凭据只在本类内存流转，
+ * 上游鉴权装配：Cookie / AK 直接成请求头；账密走 {@link UpstreamLoginClient} 换会话 Cookie，
+ * 会话按租户+服务缓存在本实例内存，TTL 到期或上游 401/403 时重登重试一次。
+ * AK 模式的注入头名与值模板来自服务配置（authHeader/authValueTemplate），模板 &lt;...&gt;
+ * 槽位替换为凭据；同一份身份值并入报文参数供 ${名字} 引用。明文凭据只在本类内存流转，
  * 异常文案不携带凭据值。
  */
 public class McpUpstreamAuth {
 
     public static final String HEADER_COOKIE = "Cookie";
-    public static final String HEADER_AK = "X-Z-AK";
+    public static final String DEFAULT_AK_HEADER = "X-Z-AK";
+    /** 值模板里的凭据槽位，如 Bearer &lt;X-Z-AK&gt; 中的 &lt;X-Z-AK&gt;。 */
+    private static final Pattern TEMPLATE_SLOT = Pattern.compile("<[^<>]{1,64}>");
 
     private final ServiceHubCredentialCipher cipher;
     private final UpstreamLoginClient loginClient;
@@ -93,14 +100,16 @@ public class McpUpstreamAuth {
     public UpstreamResult exchange(McpUpstreamExecutor executor, Map<String, Object> config,
                                    Map<String, Object> tool, Map<String, Object> arguments,
                                    String tenantCode, String serviceCode, StoredAuth auth,
-                                   boolean useCache) throws java.io.IOException {
-        UpstreamResult result = executor.exchange(config, tool, arguments,
-                headers(tenantCode, serviceCode, auth, useCache));
+                                   boolean useCache) throws IOException {
+        Egress egress = egress(tenantCode, serviceCode, config, auth, useCache);
+        UpstreamResult result = executor.exchange(config, tool,
+                merge(arguments, egress.getInjected()), egress.getHeaders());
         if ((result.getStatus() == 401 || result.getStatus() == 403)
                 && McpAuthType.PASSWORD.equals(auth.getAuthType())) {
             invalidate(tenantCode, serviceCode);
-            result = executor.exchange(config, tool, arguments,
-                    headers(tenantCode, serviceCode, auth, useCache));
+            egress = egress(tenantCode, serviceCode, config, auth, useCache);
+            result = executor.exchange(config, tool, merge(arguments, egress.getInjected()),
+                    egress.getHeaders());
         }
         return result;
     }
@@ -110,23 +119,58 @@ public class McpUpstreamAuth {
         sessions.remove(cacheKey(tenantCode, serviceCode));
     }
 
-    private Map<String, String> headers(String tenantCode, String serviceCode, StoredAuth auth,
-                                        boolean useCache) {
+    /** 出栈身份装配：鉴权头与报文 ${引用} 取值同源生成，账号密码模式一次调用只登录一次。 */
+    private Egress egress(String tenantCode, String serviceCode, Map<String, Object> config,
+                          StoredAuth auth, boolean useCache) {
         Map<String, String> headers = new HashMap<String, String>();
+        Map<String, String> injected = new LinkedHashMap<String, String>();
         if (auth == null || McpAuthType.NONE.equals(auth.getAuthType())) {
-            return headers;
+            return new Egress(headers, injected);
         }
         McpCredential credential = auth.getCredential();
         if (McpAuthType.COOKIE.equals(auth.getAuthType())) {
             headers.put(HEADER_COOKIE, credential.getCookie());
+            injected.put("cookie", credential.getCookie());
         } else if (McpAuthType.AK.equals(auth.getAuthType())) {
-            headers.put(HEADER_AK, credential.getAk());
+            String name = akHeaderName(config);
+            String template = config == null ? "" : text(config.get("authValueTemplate"));
+            String value = renderAkValue(template, credential.getAk());
+            headers.put(name, value);
+            injected.put(name, value);
         } else if (McpAuthType.PASSWORD.equals(auth.getAuthType())) {
-            headers.put(HEADER_COOKIE, passwordCookie(tenantCode, serviceCode, credential, useCache));
+            String cookie = passwordCookie(tenantCode, serviceCode, credential, useCache);
+            headers.put(HEADER_COOKIE, cookie);
+            injected.put("session", cookie);
         } else {
             throw unavailable();
         }
-        return headers;
+        return new Egress(headers, injected);
+    }
+
+    /** AK 注入头名：配置了 authHeader 用配置值，否则默认 X-Z-AK。 */
+    public static String akHeaderName(Map<String, Object> config) {
+        String name = config == null ? "" : trim(text(config.get("authHeader")));
+        return StringUtils.hasText(name) ? name : DEFAULT_AK_HEADER;
+    }
+
+    /** 值模板渲染：&lt;...&gt; 为凭据槽位（如 Bearer &lt;X-Z-AK&gt;），空模板直接用凭据值。 */
+    static String renderAkValue(String template, String ak) {
+        if (!StringUtils.hasText(template)) {
+            return ak;
+        }
+        return TEMPLATE_SLOT.matcher(template).replaceAll(Matcher.quoteReplacement(ak));
+    }
+
+    /** 报文参数副本：注入的身份值按保留名覆盖同名入参，其余入参照常。 */
+    private static Map<String, Object> merge(Map<String, Object> arguments, Map<String, String> injected) {
+        Map<String, Object> merged = new LinkedHashMap<String, Object>();
+        if (arguments != null) {
+            merged.putAll(arguments);
+        }
+        for (Map.Entry<String, String> item : injected.entrySet()) {
+            merged.put(item.getKey(), item.getValue());
+        }
+        return merged;
     }
 
     /** 登录换会话：按租户+服务缓存；useCache=false 强制重登（重试路径）。 */
@@ -154,6 +198,10 @@ public class McpUpstreamAuth {
 
     private static String trim(String value) {
         return StringUtil.trimToEmpty(value);
+    }
+
+    private static String text(Object value) {
+        return value instanceof String ? (String) value : "";
     }
 
     private static ServiceHubException unavailable() {
@@ -188,6 +236,25 @@ public class McpUpstreamAuth {
             this.accountNo = accountNo;
             this.cookie = cookie;
             this.expiresAt = expiresAt;
+        }
+    }
+
+    /** 出栈身份产物：请求头 + 报文 ${名字} 的取值（同源一份值）。 */
+    private static final class Egress {
+        private final Map<String, String> headers;
+        private final Map<String, String> injected;
+
+        Egress(Map<String, String> headers, Map<String, String> injected) {
+            this.headers = headers;
+            this.injected = injected;
+        }
+
+        Map<String, String> getHeaders() {
+            return headers;
+        }
+
+        Map<String, String> getInjected() {
+            return injected;
         }
     }
 }

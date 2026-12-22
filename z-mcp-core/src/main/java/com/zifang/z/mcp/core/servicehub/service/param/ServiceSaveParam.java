@@ -27,8 +27,14 @@ public class ServiceSaveParam {
     private String password;
     /** 上游 AK 明文（authType=ak），以 X-Z-AK 头注入 */
     private String ak;
+    /** authType=ak 时注入的请求头名称；空用默认 X-Z-AK */
+    private String authHeader;
+    /** authType=ak 时的值模板：&lt;...&gt; 为调用时填入凭据的槽位，空直接用凭据值 */
+    private String authValueTemplate;
     /** 置 true 时清空已存凭据（三密文列写 NULL），与"给了新凭据"互斥 */
     private boolean clearCredential;
+    /** 历史字段，等同 clearCredential */
+    private boolean clearCookie;
     private List<ToolParam> tools;
 
     public String getAuthType() {
@@ -63,12 +69,36 @@ public class ServiceSaveParam {
         this.ak = ak;
     }
 
+    public String getAuthHeader() {
+        return authHeader;
+    }
+
+    public void setAuthHeader(String authHeader) {
+        this.authHeader = authHeader;
+    }
+
+    public String getAuthValueTemplate() {
+        return authValueTemplate;
+    }
+
+    public void setAuthValueTemplate(String authValueTemplate) {
+        this.authValueTemplate = authValueTemplate;
+    }
+
     public boolean isClearCredential() {
         return clearCredential;
     }
 
     public void setClearCredential(boolean clearCredential) {
         this.clearCredential = clearCredential;
+    }
+
+    public boolean isClearCookie() {
+        return clearCookie;
+    }
+
+    public void setClearCookie(boolean clearCookie) {
+        this.clearCookie = clearCookie;
     }
 
     public String getCode() {

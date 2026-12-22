@@ -78,7 +78,7 @@ class McpServiceConfigValidatorTest {
 
     @Test
     void rejectsIllegalBaseUrl() {
-        assertInvalid("上游基址须为 http(s) URL", () -> McpServiceConfigValidator.validateService(
+        assertInvalid("上游基址不合法", () -> McpServiceConfigValidator.validateService(
                 "svc", "服务", null, "ftp://a.com", tools(tool("t1", "GET", "/x"))));
         assertInvalid("上游基址须为 http(s) URL", () -> McpServiceConfigValidator.validateService(
                 "svc", "服务", null, null, tools(tool("t1", "GET", "/x"))));
@@ -98,17 +98,17 @@ class McpServiceConfigValidatorTest {
     }
 
     @Test
-    void rejectsNonObjectSchema() {
+    void rejectsNonObjectSchemaOnPublish() {
         Map<String, Object> bad = tool("t1", "GET", "/x");
         bad.put("schema", "string");
         assertInvalid("工具参数定义必须是 JSON Schema object",
-                () -> McpServiceConfigValidator.validateService(
-                        "svc", "服务", null, "http://a.com", tools(bad)));
+                () -> McpServiceConfigValidator.validateConfig(map("baseUrl", "http://a.com",
+                        "tools", tools(bad))));
         Map<String, Object> scalarRoot = tool("t2", "GET", "/x");
         scalarRoot.put("schema", map("type", "string"));
         assertInvalid("工具参数定义必须是 JSON Schema object",
-                () -> McpServiceConfigValidator.validateService(
-                        "svc", "服务", null, "http://a.com", tools(scalarRoot)));
+                () -> McpServiceConfigValidator.validateConfig(map("baseUrl", "http://a.com",
+                        "tools", tools(scalarRoot))));
     }
 
     @Test
@@ -119,30 +119,45 @@ class McpServiceConfigValidatorTest {
 
     @Test
     void rejectsIllegalPath() {
-        assertInvalid("请求路径必填、以 / 开头", () -> McpServiceConfigValidator.validateService(
+        assertInvalid("请求路径须以 / 开头", () -> McpServiceConfigValidator.validateService(
                 "svc", "服务", null, "http://a.com", tools(tool("t1", "GET", "x"))));
+        assertInvalid("请求路径必填、以 / 开头", () -> McpServiceConfigValidator.validateConfig(
+                map("baseUrl", "http://a.com",
+                        "tools", tools(tool("t1", "GET", "x")))));
     }
 
     @Test
     void rejectsPlaceholderOutsideSchema() {
         Map<String, Object> tool = tool("t1", "GET", "/x/{id}");
-        assertInvalid("占位 {id} 未在参数定义中", () -> McpServiceConfigValidator.validateService(
-                "svc", "服务", null, "http://a.com", tools(tool)));
+        assertInvalid("占位 {id} 未在参数定义中", () -> McpServiceConfigValidator.validateConfig(
+                map("baseUrl", "http://a.com", "tools", tools(tool))));
         // 嵌套路径命中：{page.size} 是 schema 里的合法点号路径
         Map<String, Object> nestedOk = tool("t3", "GET", "/x");
         nestedOk.put("schema", map("type", "object", "properties",
                 map("page", map("type", "object", "properties",
                         map("size", map("type", "integer"))))));
         nestedOk.put("query", map("size", "{page.size}"));
-        McpServiceConfigValidator.validateService("svc", "服务", null, "http://a.com", tools(nestedOk));
+        McpServiceConfigValidator.validateConfig(map("baseUrl", "http://a.com",
+                "tools", tools(nestedOk)));
         // 嵌套路径未命中
         Map<String, Object> nestedBad = tool("t4", "GET", "/x");
         nestedBad.put("schema", map("type", "object", "properties",
                 map("page", map("type", "object", "properties",
                         map("size", map("type", "integer"))))));
         nestedBad.put("query", map("q", "{page.missing}"));
-        assertInvalid("占位 {page.missing} 未在参数定义中", () -> McpServiceConfigValidator.validateService(
-                "svc", "服务", null, "http://a.com", tools(nestedBad)));
+        assertInvalid("占位 {page.missing} 未在参数定义中", () -> McpServiceConfigValidator.validateConfig(
+                map("baseUrl", "http://a.com", "tools", tools(nestedBad))));
+    }
+
+    @Test
+    void headReferenceAllowedWhenInjected() {
+        Map<String, Object> tool = tool("t1", "GET", "/x");
+        tool.put("headers", map("Authorization", "${X-Z-AK}"));
+        assertInvalid("占位 ${X-Z-AK} 未在入参中定义",
+                () -> McpServiceConfigValidator.validateConfig(map("baseUrl", "http://a.com",
+                        "tools", tools(tool))));
+        McpServiceConfigValidator.validateConfig(map("baseUrl", "http://a.com",
+                "tools", tools(tool)), java.util.Collections.singletonList("X-Z-AK"));
     }
 
     @Test

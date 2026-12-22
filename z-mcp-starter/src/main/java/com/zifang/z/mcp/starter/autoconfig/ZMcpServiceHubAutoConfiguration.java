@@ -6,25 +6,31 @@ import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.zifang.z.mcp.core.registry.McpRegistry;
 import com.zifang.z.mcp.core.security.TransportSecurityGuard;
+import com.zifang.z.mcp.core.servicehub.ServiceHubCallAuditor;
+import com.zifang.z.mcp.core.servicehub.ServiceHubPermissionProvider;
 import com.zifang.z.mcp.core.servicehub.ServiceHubProperties;
 import com.zifang.z.mcp.core.servicehub.ak.McpAkDataService;
 import com.zifang.z.mcp.core.servicehub.ak.McpAkService;
 import com.zifang.z.mcp.core.servicehub.ak.McpAkIdentity;
 import com.zifang.z.mcp.core.servicehub.domain.McpServiceDataService;
+import com.zifang.z.mcp.core.servicehub.domain.McpServiceVersionDataService;
 import com.zifang.z.mcp.core.servicehub.domain.mapper.McpAkMapper;
 import com.zifang.z.mcp.core.servicehub.domain.mapper.McpServiceMapper;
+import com.zifang.z.mcp.core.servicehub.domain.mapper.McpServiceVersionMapper;
 import com.zifang.z.mcp.core.servicehub.executor.McpUpstreamExecutor;
 import com.zifang.z.mcp.core.servicehub.mcp.ServiceHubToolRegistrar;
 import com.zifang.z.mcp.core.servicehub.security.FormUpstreamLoginClient;
 import com.zifang.z.mcp.core.servicehub.security.McpUpstreamAuth;
 import com.zifang.z.mcp.core.servicehub.security.ServiceHubCredentialCipher;
 import com.zifang.z.mcp.core.servicehub.security.UpstreamLoginClient;
+import com.zifang.z.mcp.core.servicehub.service.McpMarketService;
 import com.zifang.z.mcp.core.servicehub.service.McpServiceHubService;
 import com.zifang.z.mcp.core.servicehub.service.McpTryCallService;
 import com.zifang.z.mcp.starter.mcp.define.McpAccessPolicy;
 import com.zifang.z.mcp.starter.servicehub.McpAkController;
 import com.zifang.z.mcp.starter.servicehub.McpClientController;
 import com.zifang.z.mcp.starter.servicehub.McpClientWebConfig;
+import com.zifang.z.mcp.starter.servicehub.McpMarketController;
 import com.zifang.z.mcp.starter.servicehub.McpServiceController;
 import org.mybatis.spring.annotation.MapperScan;
 import org.slf4j.Logger;
@@ -105,6 +111,25 @@ public class ZMcpServiceHubAutoConfiguration {
 
         @Bean
         @ConditionalOnMissingBean
+        public McpServiceVersionDataService mcpServiceVersionDataService(
+                McpServiceVersionMapper mapper, ServiceHubProperties properties) {
+            return new McpServiceVersionDataService(mapper, properties);
+        }
+
+        /** 连接管理权限提供方缺省按租户全量；宿主可声明自己的实现覆盖。 */
+        @Bean
+        @ConditionalOnMissingBean
+        public ServiceHubPermissionProvider serviceHubPermissionProvider() {
+            return new ServiceHubPermissionProvider() {
+                @Override
+                public boolean tenantWide(String tenantCode, String actorId) {
+                    return true;
+                }
+            };
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
         public ServiceHubCredentialCipher serviceHubCredentialCipher(ServiceHubProperties properties) {
             return new ServiceHubCredentialCipher(properties);
         }
@@ -134,17 +159,21 @@ public class ZMcpServiceHubAutoConfiguration {
         public ServiceHubToolRegistrar serviceHubToolRegistrar(
                 McpRegistry registry, McpServiceDataService data,
                 McpUpstreamExecutor executor, McpUpstreamAuth auth,
-                ServiceHubProperties properties) {
-            return new ServiceHubToolRegistrar(registry, data, executor, auth, properties);
+                ServiceHubProperties properties,
+                org.springframework.beans.factory.ObjectProvider<ServiceHubCallAuditor> auditor) {
+            return new ServiceHubToolRegistrar(registry, data, executor, auth, properties,
+                    auditor.getIfAvailable());
         }
 
         @Bean
         @ConditionalOnMissingBean
         public McpServiceHubService mcpServiceHubService(
                 McpRegistry registry, McpServiceDataService data,
+                McpServiceVersionDataService versionData,
                 ServiceHubCredentialCipher cipher, McpUpstreamAuth auth,
                 ServiceHubToolRegistrar registrar, McpUpstreamExecutor executor) {
-            return new McpServiceHubService(registry, data, cipher, auth, registrar, executor);
+            return new McpServiceHubService(registry, data, versionData, cipher, auth,
+                    registrar, executor);
         }
 
         // ------------------------------------------------------ AK 域与客户端门面
@@ -164,12 +193,13 @@ public class ZMcpServiceHubAutoConfiguration {
         /**
          * 门面访问裁决：默认放行"已通过 AK 校验的请求"对全部注册工具的访问
          * （FB 市场域同语义）。宿主可实现 McpAccessPolicy 注册为 bean 收敛白名单，
-         * OR 组合语义下任一策略放行即生效；本 bean 存在时 starter 的默认全拒绝
-         * 兜底不再装配（@ConditionalOnMissingBean）。
+         * OR 组合语义下任一策略放行即生效。无条件注册（不写 @ConditionalOnMissingBean）：
+         * 宿主常已有 kb/ontology/memory 等白名单策略 bean，按类型的 missing-bean 判定
+         * 会被它们挤掉 ⇒ AK 链路下动态服务工具全部从 tools/list 消失（本地拉起实测）。
          */
         @Bean
-        @ConditionalOnMissingBean
-        public McpAccessPolicy mcpAkAuthenticatedAccessPolicy() {
+        public McpAccessPolicy mcpAkAuthenticatedAccessPolicy(
+                ServiceHubToolRegistrar toolRegistrar) {
             return new McpAccessPolicy() {
                 @Override public boolean isAuthenticated() {
                     McpAkIdentity identity = com.zifang.z.mcp.core.servicehub.ak.McpAkContext.get();
@@ -178,7 +208,14 @@ public class ZMcpServiceHubAutoConfiguration {
                 }
 
                 @Override public boolean isAllowed(String toolName) {
-                    return true;
+                    ServiceHubToolRegistrar.Binding binding = toolRegistrar.resolve(toolName);
+                    if (binding == null) {
+                        // 非 service-hub 动态工具由其它策略/原有口径裁决
+                        return true;
+                    }
+                    McpAkIdentity identity = com.zifang.z.mcp.core.servicehub.ak.McpAkContext.get();
+                    return identity != null && binding.getTenant() != null
+                            && binding.getTenant().equals(identity.getTenantCode());
                 }
             };
         }
@@ -194,8 +231,9 @@ public class ZMcpServiceHubAutoConfiguration {
 
         @Bean
         @ConditionalOnMissingBean
-        public McpClientWebConfig mcpClientWebConfig(McpAkService akService) {
-            return new McpClientWebConfig(akService);
+        public McpClientWebConfig mcpClientWebConfig(
+                McpAkService akService, ServiceHubPermissionProvider permissions) {
+            return new McpClientWebConfig(akService, permissions);
         }
 
         @Bean
@@ -207,8 +245,22 @@ public class ZMcpServiceHubAutoConfiguration {
         @Bean
         @ConditionalOnMissingBean
         public McpServiceController mcpServiceController(McpServiceHubService service,
-                                                         McpTryCallService tryCallService) {
-            return new McpServiceController(service, tryCallService);
+                                                         ServiceHubPermissionProvider permissions) {
+            return new McpServiceController(service, permissions);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpMarketService mcpMarketService(McpServiceDataService data,
+                                                 McpRegistry registry) {
+            return new McpMarketService(data, registry);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public McpMarketController mcpMarketController(McpMarketService service,
+                                                       McpTryCallService tryCallService) {
+            return new McpMarketController(service, tryCallService);
         }
 
         @Bean

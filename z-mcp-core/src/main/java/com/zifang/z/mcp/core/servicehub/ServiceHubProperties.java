@@ -53,6 +53,15 @@ public class ServiceHubProperties {
     /** 账密换来的会话 Cookie 缓存 TTL 秒数（按租户+服务缓存，401/403 触发重登）。 */
     private int passwordSessionTtlSeconds = 1800;
 
+    /**
+     * 出站域名白名单（精确或子域后缀）：仅这些主机允许解析到内网等受限地址。
+     * 缺省为空（不放行任何受限地址）；本地联调可在 local profile 配置 127.0.0.1。
+     */
+    private java.util.List<String> egressAllowedHosts = new java.util.ArrayList<String>();
+
+    /** 每个 MCP 服务在线保留的最近版本流水条数；超出部分自动归档，可查询/导出保留。≤0 时回退默认 100。 */
+    private int versionRetentionLimit = 100;
+
     public String getCookieKey() {
         return cookieKey;
     }
@@ -116,5 +125,22 @@ public class ServiceHubProperties {
 
     public void setPasswordSessionTtlSeconds(int passwordSessionTtlSeconds) {
         this.passwordSessionTtlSeconds = passwordSessionTtlSeconds;
+    }
+
+    public java.util.List<String> getEgressAllowedHosts() {
+        return egressAllowedHosts;
+    }
+
+    public void setEgressAllowedHosts(java.util.List<String> egressAllowedHosts) {
+        this.egressAllowedHosts = egressAllowedHosts == null
+                ? new java.util.ArrayList<String>() : egressAllowedHosts;
+    }
+
+    public int getVersionRetentionLimit() {
+        return versionRetentionLimit;
+    }
+
+    public void setVersionRetentionLimit(int versionRetentionLimit) {
+        this.versionRetentionLimit = versionRetentionLimit;
     }
 }

@@ -107,20 +107,28 @@ public class McpToolAnnotationRegistrar implements SmartInitializingSingleton {
             return;
         }
         Map<String, Method> seen = new LinkedHashMap<String, Method>();
+        java.util.List<String> effectiveNames = new java.util.ArrayList<String>();
         int count = 0;
         for (Map.Entry<Method, McpTool> entry : methods.entrySet()) {
             Method method = entry.getKey();
             McpTool tool = entry.getValue();
             ReflectionUtils.makeAccessible(method);
-            registerTool(bean, targetClass, serverName, providerDescription, method, tool, seen);
+            effectiveNames.add(registerTool(bean, targetClass, serverName, providerDescription,
+                    method, tool, seen));
             count++;
+        }
+        String groupCode = trim(provider.code());
+        String groupName = trim(provider.name());
+        if (!groupCode.isEmpty() && !groupName.isEmpty()) {
+            registry.registerProviderGroup(groupCode, groupName, providerDescription,
+                    effectiveNames);
         }
         log.info("MCP 注解工具注册完成：provider={}, tools={}", targetClass.getName(), count);
     }
 
-    private void registerTool(Object bean, Class<?> targetClass, String serverName,
-                              String providerDescription, Method method, McpTool tool,
-                              Map<String, Method> seen) {
+    private String registerTool(Object bean, Class<?> targetClass, String serverName,
+                                String providerDescription, Method method, McpTool tool,
+                                Map<String, Method> seen) {
         String name = trim(tool.name());
         if (name.isEmpty()) {
             throw new IllegalArgumentException(
@@ -144,7 +152,7 @@ public class McpToolAnnotationRegistrar implements SmartInitializingSingleton {
         seen.put(name, method);
         final Object target = bean;
         final Method invocable = method;
-        registry.tool(name)
+        return registry.tool(name)
                 .server(serverName)
                 .description(description)
                 .inputSchema(schemaJson)

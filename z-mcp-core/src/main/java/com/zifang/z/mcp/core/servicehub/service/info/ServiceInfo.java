@@ -23,6 +23,16 @@ public class ServiceInfo {
     private boolean credentialConfigured;
     /** 上游鉴权方式：none/cookie/password/ak；空=历史行 */
     private String authType;
+    /** 创建人主体 ID，清单归属列用；存量行为空 */
+    private String ownerId;
+    /** 创建人展示名；存量行或取不到名字时为空 */
+    private String ownerName;
+    /** 乐观锁版本号：更新保存时原样回传，不匹配说明已被他人修改 */
+    private int revision;
+    /** authType=ak 时注入的请求头名称；空表示默认 X-Z-AK */
+    private String authHeader;
+    /** authType=ak 时的值模板：&lt;...&gt; 为调用时填入凭据的槽位 */
+    private String authValueTemplate;
     /** 已发布后草稿与快照不一致，前端提示需再次发布 */
     private boolean hasUnpublishedChanges;
     private LocalDateTime updateTime;
@@ -101,6 +111,46 @@ public class ServiceInfo {
 
     public void setAuthType(String authType) {
         this.authType = authType;
+    }
+
+    public String getOwnerId() {
+        return ownerId;
+    }
+
+    public void setOwnerId(String ownerId) {
+        this.ownerId = ownerId;
+    }
+
+    public String getOwnerName() {
+        return ownerName;
+    }
+
+    public void setOwnerName(String ownerName) {
+        this.ownerName = ownerName;
+    }
+
+    public int getRevision() {
+        return revision;
+    }
+
+    public void setRevision(int revision) {
+        this.revision = revision;
+    }
+
+    public String getAuthHeader() {
+        return authHeader;
+    }
+
+    public void setAuthHeader(String authHeader) {
+        this.authHeader = authHeader;
+    }
+
+    public String getAuthValueTemplate() {
+        return authValueTemplate;
+    }
+
+    public void setAuthValueTemplate(String authValueTemplate) {
+        this.authValueTemplate = authValueTemplate;
     }
 
     public boolean isHasUnpublishedChanges() {

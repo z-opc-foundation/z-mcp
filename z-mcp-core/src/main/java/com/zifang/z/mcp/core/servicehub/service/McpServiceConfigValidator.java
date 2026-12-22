@@ -1,11 +1,13 @@
 package com.zifang.z.mcp.core.servicehub.service;
 
-import com.zifang.z.mcp.core.servicehub.ServiceHubException;
 import com.zifang.util.core.lang.StringUtil;
+import com.zifang.z.mcp.core.servicehub.ServiceHubException;
 import com.zifang.z.mcp.core.servicehub.ServiceHubStatusCode;
 import com.zifang.z.mcp.core.servicehub.executor.McpUpstreamExecutor;
+import com.zifang.z.mcp.core.servicehub.security.McpEgressGuard;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -13,62 +15,107 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * MCP 服务配置静态校验（future-brain McpServiceConfigValidator 的移植）：
- * 编码/名称/基址/工具定义/占位引用，全部只依赖传入值。
+ * MCP 服务配置静态校验：编码/名称/基址/工具定义/占位引用，全部只依赖传入值。
  * 工具名查重（跨服务与注册表）需要数据面，归 McpServiceHubService。
  *
- * <p>配置取新扁平形态 {@code {baseUrl, tools:[{name,description,schema,method,path,
- * query,headers,body}]}}；FB 的 {@code upstream.baseUrl}/{@code http.*} 嵌套由本域只写
- * 新形态取代。schema 结构校验比 FB 少一层 {@code McpJsonSchema.checkSchema} 深检
- * （z-mcp 侧没有 schema 文档校验器，只有实例校验器 JsonSchemaValidator），以
- * "object 根 + properties 必须是对象"的结构闸代之。
+ * <p>草稿保存宽松（工具字段可缺省，填了才校验格式；占位引用留待发布），
+ * 发布前全量复检（validateConfig）：工具名/描述/schema/method/path 必填，
+ * 入参占位 {名字} 必须命中 schema 路径，出栈引用 ${名字} 必须命中 schema 路径或注入源名。
+ * 上游基址静态过 {@link McpEgressGuard}（域名白名单在运行时另判）。
  */
 public final class McpServiceConfigValidator {
 
     private static final Pattern CODE = Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{1,63}$");
     private static final Pattern TOOL_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
-    private static final Pattern BASE_URL = Pattern.compile("^https?://[^\\s/$.?#][^\\s]*$");
     private static final Set<String> METHODS =
             new HashSet<String>(java.util.Arrays.asList("GET", "POST", "PUT", "DELETE"));
 
     private McpServiceConfigValidator() {
     }
 
-    /** 保存入参校验：tools 是请求体里的原始 Map 列表。 */
-    public static void validateService(String code, String name, String description,
-                                       String baseUrl, List<Map<String, Object>> tools) {
+    /** 服务编码格式校验：客户端表单即时提示与保存/复制共用同一口径。 */
+    public static void validateCode(String code) {
         if (code == null || !CODE.matcher(code).matches()) {
             fail("编码须为字母开头的字母数字/中划线/下划线，长度 2-64");
         }
+    }
+
+    /** 草稿保存校验：服务级必填，工具允许缺项暂存（可解析、填写项格式合法即可），发布时全量复检。 */
+    public static void validateService(String code, String name, String description,
+                                       String baseUrl, List<Map<String, Object>> tools) {
+        validateCode(code);
         if (name == null || name.trim().isEmpty() || name.length() > 100) {
             fail("名称必填且不超过 100 字");
         }
         if (description != null && description.length() > 2000) {
             fail("说明不超过 2000 字");
         }
-        if (baseUrl == null || !BASE_URL.matcher(baseUrl.trim()).matches()) {
-            fail("上游基址须为 http(s) URL");
-        }
+        validateBaseUrl(baseUrl);
         if (tools == null || tools.isEmpty()) {
             fail("至少配置一个工具");
         }
         Set<String> names = new HashSet<String>();
         for (Map<String, Object> tool : tools) {
-            validateTool(tool, names);
+            validateDraftTool(tool, names);
         }
+    }
+
+    /** 上游基址：http(s) URL 且不得指向本机/内网/元数据等受限地址（域名白名单在运行时另判）。 */
+    private static void validateBaseUrl(String baseUrl) {
+        if (baseUrl == null || baseUrl.trim().isEmpty()) {
+            fail("上游基址须为 http(s) URL");
+        }
+        try {
+            McpEgressGuard.validateUrl(baseUrl.trim(), Collections.<String>emptyList());
+        } catch (IllegalArgumentException e) {
+            fail("上游基址不合法：" + e.getMessage());
+        }
+    }
+
+    /** 草稿工具宽松校验：字段可缺省，填了才校验格式；占位引用留待发布校验。 */
+    private static void validateDraftTool(Map<String, Object> tool, Set<String> names) {
+        if (tool == null) {
+            fail("工具定义必须是 JSON 对象");
+        }
+        String name = text(tool.get("name"));
+        name = name == null ? "" : name.trim();
+        if (!name.isEmpty()) {
+            if (!TOOL_NAME.matcher(name).matches()) {
+                fail("工具名须为字母开头的字母数字/中划线/下划线，长度 1-64: " + name);
+            }
+            if (!names.add(name)) {
+                fail("工具名重复: " + name);
+            }
+        }
+        String description = text(tool.get("description"));
+        if (description != null && description.length() > 2000) {
+            fail("工具描述不超过 2000 字: " + name);
+        }
+        String method = StringUtil.trimToEmpty(text(tool.get("method"))).toUpperCase();
+        if (!method.isEmpty() && !METHODS.contains(method)) {
+            fail("请求方法仅支持 GET/POST/PUT/DELETE: " + name);
+        }
+        String path = text(tool.get("path"));
+        if (path != null && !path.isEmpty() && (!path.startsWith("/") || path.length() > 2000)) {
+            fail("请求路径须以 / 开头且不超过 2000 字: " + name);
+        }
+        requireStringMap(tool.get("query"), name, "query");
+        requireStringMap(tool.get("headers"), name, "headers");
     }
 
     /** 发布前复检整份配置 JSON（草稿可能被并行改动），结构与保存校验同口径。 */
     public static void validateConfig(Map<String, Object> config) {
+        validateConfig(config, Collections.<String>emptyList());
+    }
+
+    /** injectNames=出栈身份注入源名（AK 头名/cookie/session），报文 ${名字} 允许引用。 */
+    public static void validateConfig(Map<String, Object> config, List<String> injectNames) {
         if (config == null) {
             fail("配置必须是 JSON 对象");
         }
-        Object baseUrlValue = config.get("baseUrl");
-        String baseUrl = StringUtil.trim(StringUtil.toString(baseUrlValue));
+        String baseUrl = StringUtil.trim(text(config.get("baseUrl")));
+        validateBaseUrl(baseUrl);
         Object tools = config.get("tools");
-        if (baseUrl == null || baseUrl.isEmpty() || !BASE_URL.matcher(baseUrl).matches()) {
-            fail("上游基址须为 http(s) URL");
-        }
         if (!(tools instanceof List) || ((List<?>) tools).isEmpty()) {
             fail("至少配置一个工具");
         }
@@ -77,11 +124,13 @@ public final class McpServiceConfigValidator {
             if (!(item instanceof Map)) {
                 fail("工具定义必须是 JSON 对象");
             }
-            validateTool(castMap(item), names);
+            validateTool(castMap(item), names, injectNames == null
+                    ? Collections.<String>emptyList() : injectNames);
         }
     }
 
-    private static void validateTool(Map<String, Object> tool, Set<String> names) {
+    private static void validateTool(Map<String, Object> tool, Set<String> names,
+                                     List<String> injectNames) {
         String name = text(tool.get("name"));
         if (name == null || !TOOL_NAME.matcher(name).matches()) {
             fail("工具名须为字母开头的字母数字/中划线/下划线，长度 1-64: " + name);
@@ -115,7 +164,7 @@ public final class McpServiceConfigValidator {
         }
         requireStringMap(tool.get("query"), name, "query");
         requireStringMap(tool.get("headers"), name, "headers");
-        checkPlaceholders(tool, name);
+        checkReferences(tool, name, injectNames);
     }
 
     private static void requireStringMap(Object node, String tool, String what) {
@@ -132,12 +181,18 @@ public final class McpServiceConfigValidator {
         }
     }
 
-    /** 模板里引用的每个 {占位} 必须在参数 schema 的属性路径中。 */
-    private static void checkPlaceholders(Map<String, Object> tool, String name) {
+    /** 模板引用的 {入参} 必须在参数 schema 路径中；${出栈引用} 还允许命中注入源名。 */
+    private static void checkReferences(Map<String, Object> tool, String name,
+                                        List<String> injectNames) {
         Set<String> paths = schemaPaths(tool.get("schema"));
         for (String placeholder : McpUpstreamExecutor.placeholders(tool)) {
             if (!paths.contains(placeholder)) {
                 fail("占位 {" + placeholder + "} 未在参数定义中: " + name);
+            }
+        }
+        for (String ref : McpUpstreamExecutor.injectRefs(tool)) {
+            if (!paths.contains(ref) && !injectNames.contains(ref)) {
+                fail("占位 ${" + ref + "} 未在入参中定义，也未在出栈 parameters 中声明: " + name);
             }
         }
     }
@@ -159,11 +214,13 @@ public final class McpServiceConfigValidator {
             String path = prefix.isEmpty() ? String.valueOf(field.getKey())
                     : prefix + "." + field.getKey();
             Object node = field.getValue();
-            paths.add(path);
             if (node instanceof Map
                     && "object".equals(String.valueOf(((Map<?, ?>) node).get("type")))
                     && ((Map<?, ?>) node).get("properties") instanceof Map) {
+                paths.add(path);
                 collect(((Map<?, ?>) node).get("properties"), path, paths);
+            } else {
+                paths.add(path);
             }
         }
     }

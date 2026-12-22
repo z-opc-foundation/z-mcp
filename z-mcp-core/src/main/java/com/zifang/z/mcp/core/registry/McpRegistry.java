@@ -52,6 +52,8 @@ public class McpRegistry {
     private final Map<String, McpResourceDto> resources = new ConcurrentHashMap<String, McpResourceDto>();
     private final Map<String, McpResourceDto> resourceTemplates = new ConcurrentHashMap<String, McpResourceDto>();
     private final Map<String, McpPromptDto> prompts = new ConcurrentHashMap<String, McpPromptDto>();
+    private final Map<String, ProviderGroup> providerGroups =
+            new ConcurrentHashMap<String, ProviderGroup>();
     private final Map<Change, List<Runnable>> changeListeners =
             new ConcurrentHashMap<Change, List<Runnable>>();
 
@@ -471,6 +473,74 @@ public class McpRegistry {
 
     public McpServerDto lookupServer(String name) {
         return name == null ? null : servers.get(name);
+    }
+
+    // -------------------------------------------------- 平台内置工具组
+
+    /** 注解提供方声明的工具组（code/name/description + 组内工具名），连接市场按组出料。 */
+    public static final class ProviderGroup {
+        private final String code;
+        private final String name;
+        private final String description;
+        private final List<String> toolNames;
+
+        public ProviderGroup(String code, String name, String description,
+                             List<String> toolNames) {
+            this.code = code;
+            this.name = name;
+            this.description = description;
+            this.toolNames = Collections.unmodifiableList(
+                    new ArrayList<String>(toolNames));
+        }
+
+        public String getCode() { return code; }
+
+        public String getName() { return name; }
+
+        public String getDescription() { return description; }
+
+        public List<String> getToolNames() { return toolNames; }
+
+        /** 组内当前已注册的工具条目（按登记顺序；被注销的工具自动消失）。 */
+        public List<ToolEntry> entries(Map<String, ToolEntry> current) {
+            List<ToolEntry> out = new ArrayList<ToolEntry>();
+            for (String name : toolNames) {
+                ToolEntry entry = current.get(name);
+                if (entry != null) {
+                    out.add(entry);
+                }
+            }
+            return out;
+        }
+    }
+
+    /** 登记平台内置工具组（同一 code 重复登记以最后一次为准）。 */
+    public void registerProviderGroup(String code, String name, String description,
+                                      List<String> toolNames) {
+        if (code == null || code.trim().isEmpty()) {
+            throw new IllegalArgumentException("provider group code required");
+        }
+        String display = name == null || name.trim().isEmpty() ? code.trim() : name.trim();
+        providerGroups.put(code.trim(), new ProviderGroup(code.trim(), display,
+                description == null ? "" : description,
+                toolNames == null ? Collections.<String>emptyList() : toolNames));
+    }
+
+    /** 平台内置工具组投影：按编码排序，供连接市场与工具面盘点读取。 */
+    public List<ProviderGroup> listProviderGroups() {
+        List<ProviderGroup> out = new ArrayList<ProviderGroup>(providerGroups.values());
+        Collections.sort(out, new Comparator<ProviderGroup>() {
+            @Override
+            public int compare(ProviderGroup a, ProviderGroup b) {
+                return a.getCode().compareTo(b.getCode());
+            }
+        });
+        return out;
+    }
+
+    /** 组内工具的当前条目快照（供市场投影 schema/description）。 */
+    public List<ToolEntry> providerGroupEntries(ProviderGroup group) {
+        return group == null ? Collections.<ToolEntry>emptyList() : group.entries(tools);
     }
 
     public int toolCount() { return tools.size(); }
