@@ -3,16 +3,12 @@
 # 为什么必须有: 0.1.x 的 JsonRpcController 零测试、AdminQueryService 把 version/health
 # 硬编码成好话, 而 CI 一个都没有 —— 于是"合规"这件事没有任何东西在钉着.
 #
-# 两个 JDK 都要跑, 不是冗余:
-#   - 8  是 pom 里 source/target 的基线, 也是唯一被承诺支持的版本;
-#   - 17 是这个构件对外发布后 Boot 3 一侧消费者会跑的版本(官方 java-sdk 自己就要求 17+)。
-#     注意它**不是**"本机下游的实际版本" —— 实测 250 上在跑的两台 host JVM 都是 1.8.0_362,
-#     而 z-opc 根本没有依赖本仓(见 README 有意边界), 所以这一格守的是未来, 不是现状。
-#     只用 8 编译通过不代表 17 上跑得起来(本仓的 stdio 传输会用当前 JVM 起子进程, JDK 差异会在那里暴露)。
+# 运行口径: JDK 17 + Spring Boot 3 火车 (z-boot-parent 1.2.6). 早先的 JDK 8 矩阵格已撤:
+# parent 链已整体切到 Java 17 / jakarta, 8 上连 `invalid target release: 17` 都编不过.
 #
 # 每格跑了多少条**不写在这里**: 这段注释所在的文件本身在整树哈希的集合里, 写死数字就永远对不上,
 # 而且它不会自己跟着涨(本仓有过一次"注释还写着 277, 实际 283")。真实读数由 tools/ci-tally.py
-# 打印并写进 job summary, 四格缺一格当场判红; README 的"构建与测试"一节抄同一份日志。
+# 打印并写进 job summary, 缺一格当场判红; README 的"构建与测试"一节抄同一份日志.
 
 name: ci
 
@@ -30,18 +26,69 @@ jobs:
   build:
     name: verify (jdk ${{ matrix.java }})
     runs-on: ubuntu-latest
-    # 挂死的测试进程不会自己结束(本仓实测撞到过一次 JDK8 httpserver 收尾死锁),
-    # 不给上限就烧满 GitHub 默认的 6 小时.
+    # 挂死的测试进程不会自己结束, 不给上限就烧满 GitHub 默认的 6 小时.
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        java: ['8', '17']
+        java: ['17']
     steps:
       # v4 时代跑在 Node 20 上, GitHub 已经发弃用公告(强制挪到 Node 24 并每次跑刷两条
       # annotation); checkout@v7 / setup-java@v6 / upload-artifact@v7 是 node24 的原生版本,
       # setup-java v1–v4 官方文档明确"deprecated, 不再收更新".
       - uses: actions/checkout@v7
+
+      # 内部制品(z-boot-parent 1.2.6 / z-util 1.2.16·1.2.17·1.2.19 / z-meta 1.0.2 /
+      # z-ext 1.2.6 / z-ctc 1.0.10)未发 Maven Central, 且 Central 上的同名 z-boot-parent
+      # 1.2.6 是旧内容(z-util 1.2.12) ⇒ 先按固定提交从源码装进本地仓库再构建.
+      - name: Checkout dependency sources (pinned commits)
+        uses: actions/checkout@v7
+        with:
+          repository: z-opc-foundation/z-boot
+          ref: 68bb2581babafde9f5f514f208adcd847c038eab
+          path: .bootstrap/z-boot
+
+      - name: Checkout z-util (1.2.16)
+        uses: actions/checkout@v7
+        with:
+          repository: z-opc-foundation/z-util
+          ref: a37091d435f4e977159b473857c0e126944479be
+          path: .bootstrap/z-util-1.2.16
+
+      - name: Checkout z-util (1.2.17)
+        uses: actions/checkout@v7
+        with:
+          repository: z-opc-foundation/z-util
+          ref: 20ddd45844c05f10b4b33db88d9ff958a0e4e03f
+          path: .bootstrap/z-util-1.2.17
+
+      - name: Checkout z-util (1.2.19)
+        uses: actions/checkout@v7
+        with:
+          repository: z-opc-foundation/z-util
+          ref: 6b1d7b6d3cb63ef108c3ce1390e83aa5cdf7fe28
+          path: .bootstrap/z-util-1.2.19
+
+      - name: Checkout z-meta (1.0.2)
+        uses: actions/checkout@v7
+        with:
+          repository: z-opc-foundation/z-meta
+          ref: 0816e51546e7b8845a46ab240a042b21cf3ebfb7
+          path: .bootstrap/z-meta
+
+      - name: Checkout z-ext (1.2.6)
+        uses: actions/checkout@v7
+        with:
+          repository: z-opc-foundation/z-ext
+          ref: ebd6b74b7857026081b02951202b1e3c01def3fe
+          path: .bootstrap/z-ext
+
+      - name: Checkout z-ctc (1.0.10)
+        uses: actions/checkout@v7
+        with:
+          repository: z-opc-foundation/z-ctc
+          ref: 2915931b78b33323005db49e698694a91b1a4bcd
+          path: .bootstrap/z-ctc
 
       - name: Set up JDK ${{ matrix.java }}
         uses: actions/setup-java@v6
@@ -50,11 +97,23 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: maven
 
+      - name: Install unreleased internal artifacts
+        run: |
+          set -e
+          mvn -B -ntp -DskipTests -f .bootstrap/z-boot/z-boot-parent/pom.xml install
+          mvn -B -ntp -DskipTests -f .bootstrap/z-util-1.2.16/pom.xml install
+          mvn -B -ntp -DskipTests -f .bootstrap/z-util-1.2.17/pom.xml install
+          mvn -B -ntp -DskipTests -f .bootstrap/z-util-1.2.19/pom.xml install
+          mvn -B -ntp -DskipTests -f .bootstrap/z-meta/pom.xml -pl z-meta-api,z-meta-openapi,z-meta-starter -am install
+          mvn -B -ntp -DskipTests -f .bootstrap/z-ext/pom.xml -pl z-ext-core,z-ext-spring-boot-starter -am install
+          mvn -B -ntp -DskipTests -f .bootstrap/z-ctc/pom.xml -pl z-ctc-common,z-ctc-asset-starter -am install
+          mvn -B -ntp -DskipTests -Dz-meta.version=1.0.2 -f .bootstrap/z-boot/z-boot-starter/pom.xml -pl z-boot-datasource-starter,z-boot-web-starter -am install
+
       - name: mvn verify
         # -Dmaven.test.failure.ignore=true **不是放宽门禁**, 是把门禁挪到下一步: Maven 默认
         # fail-fast, 第一个模块一红, 它下游的模块一条都不跑(-fae 也救不了, 它恰恰跳过依赖失败
         # 模块的那些)。于是红消息里分不清"下游也通过了"和"下游根本没测"—— run 36237383572 里
-        # z-mcp-server 那格就是这么消失的。四格全跑完再统一判, 由 tools/ci-tally.py 负责红。
+        # z-mcp-server 那格就是这么消失的。全跑完再统一判, 由 tools/ci-tally.py 负责红。
         run: mvn -B -ntp verify -Dmaven.test.failure.ignore=true
 
       # 真正的门禁在这里: 它按根 pom 的 <modules> 现算"该有哪几格", 缺格 / 空报告 / skipped>0

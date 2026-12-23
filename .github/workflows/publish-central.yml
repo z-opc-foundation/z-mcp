@@ -32,7 +32,7 @@ permissions:
   id-token: write
 
 env:
-  JAVA_VERSION: '8'
+  JAVA_VERSION: '17'
   # 本仓在 Central 上的坐标前缀, 用于发布前的"这个版本是不是已经被占了"检查.
   GROUP_PATH: io/github/yuku123
   ARTIFACT: z-mcp-core

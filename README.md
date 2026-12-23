@@ -1,18 +1,18 @@
 # z-mcp
 
-> MCP（Model Context Protocol）服务端 + 上游聚合网关 —— 跑在 **Java 8** 上的手写协议层，Spring Boot 自动装配。
+> MCP（Model Context Protocol）服务端 + 上游聚合网关 —— 跑在 **Java 17** 上的手写协议层，Spring Boot 自动装配。
 
-给一个已存在的 Spring Boot 2.7 应用挂上 `/mcp`，它同时成为两样东西：
+给一个已存在的 Spring Boot 3 应用挂上 `/mcp`，它同时成为两样东西：
 
 * **MCP server** —— 业务工具经 `McpRegistry` 注册后可被任意 MCP 客户端调用（Streamable HTTP）；
 * **MCP 网关** —— 把别处已经存在的 MCP server（HTTP 上游或本地 stdio 子进程）聚合成**一份**工具目录，
   撞名自动加前缀，上游失联自动把它的工具从目录里撤走。
 
-它解决的是"存量 Java 8 服务接不上 MCP"这件事：官方 `io.modelcontextprotocol.sdk:mcp` 要求
-**Java 17 + Project Reactor**，而本仓编译目标是 Java 8，也不想把 Reactor 塞进中间件层的依赖树。
-所以协议层与传输层自己实现，只用 JDK 8 能用的东西 —— HTTP 客户端走 `HttpURLConnection`
-（`java.net.http` 是 11+），stdio 子进程的 stderr 由独立线程排空（`Redirect.DISCARD` 是 9+，
-且丢弃 stderr 等于丢掉唯一的诊断线索），SSE 用 Spring MVC 的 `SseEmitter`。
+它解决的是"存量服务接不上 MCP"这件事：官方 `io.modelcontextprotocol.sdk:mcp` 要求
+**Java 17 + Project Reactor**，而本仓不想把 Reactor 塞进中间件层的依赖树。
+所以协议层与传输层自己实现，HTTP 客户端走 `HttpURLConnection`，
+stdio 子进程的 stderr 由独立线程排空（`Redirect.DISCARD` 会丢掉唯一的诊断线索），
+SSE 用 Spring MVC 的 `SseEmitter`。
 代价是每一个协议细节都要自己钉住，因此每一条约定都配了对应的测试（见「测试」）。
 
 ---
@@ -23,17 +23,17 @@
 |------|-----|
 | **仓库** | `z-mcp` |
 | **Maven 坐标** | `io.github.yuku123:z-mcp:${revision}`（`packaging=pom`，聚合五模块） |
-| **当前版本** | `1.1.2`（根 POM `<revision>`，CI-friendly versions + flatten-maven-plugin `1.7.2`，`flattenMode=oss`） |
+| **当前版本** | `1.1.3`（根 POM `<revision>`，CI-friendly versions + flatten-maven-plugin `1.7.2`，`flattenMode=oss`） |
 | **父项目** | `io.github.yuku123:z-boot-parent:1.2.6`（`<relativePath/>` 留空，parent 在 repo1 不在磁盘） |
 | **模块** | `z-mcp-api` / `z-mcp-core` / `z-mcp-starter` / `z-mcp-admin` / `z-mcp-server`（`<modules>` 实测顺序） |
 | **Maven Central** | 六枚坐标 `0.2.1` **均已发布**（见「发布与构件」的逐枚实测） |
 | **协议口径** | 实现基线 `2025-06-18`，最高采纳 `2025-11-25`（`McpSchema.LATEST_SUPPORTED`） |
 | **默认端口** | `18095`（hub）/ `18096`（text）/ `18097`（codec），均可被 `Z_MCP_PORT` 覆盖；作为库引入时端口跟随宿主应用 |
-| **运行口径** | Java 17（`maven.compiler.source/target=17` 由父链下发）· Spring Boot 3.3.13 |
+| **运行口径** | Java 17（`maven.compiler.source/target=17` 由父链下发）· Spring Boot 3.5.16 |
 | **配置前缀** | `z.mcp.*`（`McpProperties`）；总开关 `z.mcp.enabled` 默认 **false** |
 | **最近更新** | 2026-10-20 |
 
-> 根 POM 里刻意只剩 `<revision>` 一格：Java 口径、UTF-8、`spring-boot.version=2.7.18`
+> 根 POM 里刻意只剩 `<revision>` 一格：Java 口径、UTF-8、`spring-boot.version`
 > 三格与父链面值逐字相同，已删，由 `z-boot-parent:1.2.6` 下发（第三方地板与兄弟仓权威表均已并入 parent 自身）。
 
 ---
@@ -54,7 +54,7 @@
 | 上游聚合 | `core/client/ExternalServerManager` + `McpRemoteClient` | 周期性重取上游目录、失联撤工具、两层防环 |
 | 上游传输 | `core/client/HttpJsonRpcExchange` · `StdioJsonRpcExchange` | 出站两条腿：Streamable HTTP 与 stdio 子进程 |
 | 内置工具与自省资源 | `core/builtin/BuiltinTools` | 四件中心件 + 三条 `z-mcp://` 资源 |
-| 自动装配 | `starter/autoconfig/ZMcpAutoConfiguration` | 同时提供 Boot 2 的 `spring.factories` 与 Boot 3 的 `AutoConfiguration.imports` |
+| 自动装配 | `starter/autoconfig/ZMcpAutoConfiguration` | Boot 3 的 `AutoConfiguration.imports` |
 | 控制面 | `admin/controller/AdminController` + `AdminQueryService` | 只读 JSON 视图，默认不挂载 |
 | 可执行进程 | `server/ZMcpServerApplication` + `server/role/{HubTools,TextTools,CodecTools}` | 一个 fat jar 装 `hub` / `text` / `codec` 三种角色 |
 
@@ -208,14 +208,14 @@ z-mcp/
 ├── z-mcp-core/             # 引擎：McpRegistry、McpProtocolHandler、McpSchema、JsonRpcController、
 │                           #   McpSessionStore、TransportSecurityGuard、JsonSchemaValidator、
 │                           #   client/（ExternalServerManager + McpRemoteClient + http/stdio 两传输）、BuiltinTools
-├── z-mcp-starter/          # ZMcpAutoConfiguration + spring.factories(Boot 2) / AutoConfiguration.imports(Boot 3)
+├── z-mcp-starter/          # ZMcpAutoConfiguration + AutoConfiguration.imports(Boot 3)
 ├── z-mcp-admin/            # 控制面 AdminController + AdminQueryService（只读 JSON，默认不挂载）
 ├── z-mcp-server/           # 可执行进程（前四个是库）：fat jar 装 hub/text/codec 三角色
 │   └── src/main/resources/  # application.yml + application-{hub,text,codec}.yml
 ├── tools/                  # 仓内自校验脚本（Python，不是 MCP 工具）：
 │   ├── ci-tally.py         #   surefire 报告压成按模块的表，"该跑的没跑"当场判红（CI 的门禁这一步）
 │   └── readme-sha-audit.py #   把 README 里当作"某枚提交存在"的十六进制引用逐枚 git cat-file 过
-├── .github/workflows/      # ci.yml（JDK 8/17 矩阵）+ publish-central.yml（-Pcentral 白名单发布）
+├── .github/workflows/      # ci.yml（JDK 17）+ publish-central.yml（-Pcentral 白名单发布）
 └── LICENSE                 # MIT
 ```
 
@@ -235,8 +235,8 @@ z-mcp/
 | 层级 | 技术（均来自 pom 实测） |
 |------|--------------------------|
 | 语言 / 运行时 | Java 17（口径由 `z-boot-parent` 的 `pluginManagement` 下发，产出 class major 61） |
-| 框架 | Spring Boot 2.7.18（`z-boot-parent` 自带地板供给；根 POM 已删重复 import） |
-| HTTP 层 | `spring-web` + `spring-webmvc` + `javax.servlet-api`，SSE 用 `SseEmitter` |
+| 框架 | Spring Boot 3.5.16（`z-boot-parent` 自带地板供给；根 POM 已删重复 import） |
+| HTTP 层 | `spring-web` + `spring-webmvc` + `jakarta.servlet-api`，SSE 用 `SseEmitter` |
 | 序列化 | `jackson-databind`（唯一 JSON 依赖） |
 | 日志 | `slf4j-api`（core 侧不绑定实现；starter/server 测试期用 `logback-classic`） |
 | 协议实现 | 自研，**不**依赖官方 `io.modelcontextprotocol.sdk:mcp`（它要 Java 17 + Reactor） |
@@ -244,7 +244,7 @@ z-mcp/
 | 发布 | `central-publishing-maven-plugin:0.8.0`（`autoPublish=true`）+ source/javadoc/gpg 三插件（`central` profile） |
 | 进程打包 | `spring-boot-maven-plugin` 的 `repackage`（只在 `z-mcp-server` 模块声明） |
 | 测试 | JUnit 4（经 `junit-vintage-engine` 运行），`spring-test` / `spring-boot-starter-test` |
-| CI | GitHub Actions：`mvn verify` + `python3 tools/ci-tally.py` 门禁，JDK 8/17 双矩阵 |
+| CI | GitHub Actions：`mvn verify` + `python3 tools/ci-tally.py` 门禁，JDK 17 |
 
 `z-mcp-core` 的依赖面刻意收在 Spring Web + Jackson + SLF4J 三样上，这样它进任何宿主应用
 都不会带来第二套 JSON 库或响应式栈。
@@ -260,7 +260,7 @@ z-mcp/
 ### 编译
 
 ```bash
-mvn -B -ntp clean verify                                 # JDK 8 基线；JDK 17 跑同一句（CI 两格都跑）
+mvn -B -ntp clean verify                                 # JDK 17 基线（与 CI 同一句）
 mvn -B -ntp -DskipTests -pl z-mcp-server -am package     # 只出可执行 fat jar
 ```
 
@@ -406,9 +406,9 @@ README 自守卫**不钉它们**（钉了必漂），改钉各模块的测试类
 任何 failure/error、任何 `skipped>0`、该有报告的模块没报告，三条各对应一种"看着像绿的假象"。
 "该跑哪几格"从根 `pom.xml` 的 `<modules>` 现读，不写死。
 
-[`ci.yml`](.github/workflows/ci.yml) 跑 JDK **8 与 17** 两格（不是冗余）：8 是 pom 的 source/target 基线
-与唯一被承诺支持的版本，17 是构件对外发布后 Boot 3 一侧消费者会跑的版本。每格
-`timeout-minutes: 20`（挂死的测试进程不会自己结束，本仓实测撞到过一次 JDK 8 httpserver 收尾死锁）。
+[`ci.yml`](.github/workflows/ci.yml) 跑 JDK **17**（parent 链 `z-boot-parent:1.2.6` 的 source/target 基线，
+Boot 3 火车口径）。`timeout-minutes: 20`（挂死的测试进程不会自己结束）。
+CI 会先按固定提交从源码装未发 Central 的内部制品（z-boot-parent / z-util / z-meta / z-ext / z-ctc）再构建。
 
 几条需要注意的前提：
 
@@ -609,7 +609,7 @@ _Maintained by the z-opc-foundation organization._
 | [z-llm-gateway](https://github.com/z-opc-foundation/z-llm-gateway) | LLM 网关——OpenAI/Anthropic 双协议面 + 多 vendor 凭据池、限流与 token 记账 |
 | [z-llm-msghub](https://github.com/z-opc-foundation/z-llm-msghub) | msgHub 中心消息路由——WebSocket 中心枢纽 + Agent 侧客户端 SDK |
 | [z-security-mask](https://github.com/z-opc-foundation/z-security-mask) | 脱敏与遮蔽引擎——按敏感命中位置遮蔽，策略即数据 |
-| [z-mcp](https://github.com/z-opc-foundation/z-mcp) | MCP 服务端 + 上游聚合网关——Java 8 手写协议层，Spring Boot 自动装配 **（本仓）** |
+| [z-mcp](https://github.com/z-opc-foundation/z-mcp) | MCP 服务端 + 上游聚合网关——Java 17 手写协议层，Spring Boot 自动装配 **（本仓）** |
 | [z-meta](https://github.com/z-opc-foundation/z-meta) | 元数据管理平台——租户/应用/接口清单登记 + @BizModel 业务模型采集 |
 | [z-mill](https://github.com/z-opc-foundation/z-mill) | 资料磨坊——全格式文档转 Markdown/JSON/纯文本/HTML（对标 MinerU） |
 | [z-mist](https://github.com/z-opc-foundation/z-mist) | KMS 分布式密钥/秘密管理平台——集中加密存储 + Netty 协议 + starter 嵌入 |
