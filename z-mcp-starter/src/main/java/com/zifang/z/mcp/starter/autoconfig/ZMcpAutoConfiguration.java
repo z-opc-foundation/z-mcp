@@ -32,9 +32,7 @@ import org.springframework.context.annotation.Configuration;
 @EnableConfigurationProperties(McpProperties.class)
 @ComponentScan(basePackages = {
         "com.zifang.z.mcp.core.controller",
-        // 2026-10-03: bridge 包 (McpToolRegistryBindConfig, 把 McpRegistry 绑进宿主
-        // z-agent-center 的 ToolRegistry). 跟随 z.mcp.enabled 开关 —— 关掉时 McpRegistry
-        // 不存在, 桥接类本来就有 ObjectProvider 空转防御, 双保险.
+        // bridge 包当前承载 /api/mcp/server/* 前端别名 Controller, 生命周期跟随 z.mcp.enabled 开关.
         "com.zifang.z.mcp.starter.bridge"
 })
 public class ZMcpAutoConfiguration {

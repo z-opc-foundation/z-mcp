@@ -14,7 +14,8 @@
 
         依赖面刻意收在 Spring Boot 2.7 + Jackson + SLF4J:
         - 不用官方 MCP Java SDK —— 它要求 Java 17 + Reactor, 本仓编译目标是 Java 8
-        - 不依赖 z-agent-kernel —— 基建模块不能反向依赖应用层(0.1.x 那 4 个 kernel 依赖无人 import)
+        - 零 z-agent 依赖(含 test scope) —— 基建模块不能反向依赖应用层;
+          宿主侧 z-agent 自己负责把 McpRegistry 接进它的 ToolRegistry
     -->
 
     <!-- 消费入口统一走 z-boot-parent（1.0.19 起全组织口径）：它继承第三方地板
@@ -80,10 +81,6 @@
              没有别的引用点；spring-boot.version 只剩 z-mcp-server 那一处插件引用，键删、引用留着
              由父链解析（central_pom_scan 的 E 类不给"插件无版本"过关）。 -->
         <revision>1.1.3</revision>
-
-        <!-- z-agent-center-core 只在 z-mcp-starter 的 test scope 出现 (反射绑定校验)。
-             1.0.1 = 该仓自身换用 z-agent-kernel 的 OllamaProvider。 -->
-        <z-agent.version>1.0.1</z-agent.version>
     </properties>
 
     <dependencyManagement>
@@ -140,17 +137,17 @@
             <dependency>
                 <groupId>io.github.yuku123</groupId>
                 <artifactId>z-util-core</artifactId>
-                <version>1.2.19</version>
+                <version>1.2.23</version>
             </dependency>
             <dependency>
                 <groupId>io.github.yuku123</groupId>
                 <artifactId>z-util-parser-json</artifactId>
-                <version>1.2.19</version>
+                <version>1.2.23</version>
             </dependency>
             <dependency>
                 <groupId>io.github.yuku123</groupId>
                 <artifactId>z-util-dsl</artifactId>
-                <version>1.2.19</version>
+                <version>1.2.23</version>
             </dependency>
             <!-- spring-boot-dependencies 的 import 删掉：地板已经 import 同一格
                  spring-boot-dependencies:2.7.18（z-boot-dependencies/pom.xml:42、224-228），

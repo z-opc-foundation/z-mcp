@@ -37,14 +37,7 @@
 
           ⇒ 用什么就声明什么。版本由 parent 链的 fleet 下发(z-util.version),不写死。
           exclusion 与 z-gw/z-gw-api 同款: z-util-core 自带 log4j-slf4j2-impl(slf4j 2.x 绑定),
-          本仓只走 Log4j2 + slf4j 1.7 那一支, 由 z-boot starter 侧供给。
-
-          ⚠ 这一格必须和下面那条 log4j-api 一起改, 不能只排不补:
-          z-util-core 的 pom 里**没有**直接声明 log4j-api, 它是靠 log4j-slf4j2-impl 传递带进来的。
-          排掉那个绑定, log4j-api 就跟着一起没了, 于是本模块自己的
-          bridge/McpToolRegistryBindConfig(LogManager.getLogger)在运行期炸:
-              NoClassDefFoundError: org/apache/logging/log4j/LogManager
-          排绑定 + 显式声明 log4j-api, 才是 org 里既有的做法(见 z-cache/z-cache-server)。
+          本仓只走 slf4j 1.7 那一支, 由 z-boot starter 侧供给。
         -->
         <dependency>
             <groupId>io.github.yuku123</groupId>
@@ -98,36 +91,12 @@
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
 
-        <!--
-          2026-10-04: bridge/McpToolRegistryBindConfig 用 org.apache.logging.log4j 的
-          LogManager/Logger, 但本仓从来没声明过 log4j —— 之前能跑是因为 z-util-core 传递带进来的
-          log4j-slf4j2-impl 顺手把 log4j-api 也拖进来了, 属于"搭便车"。上面把那格排掉之后,
-          搭便车的那趟车没了, 这个类就 NoClassDefFoundError 了。
-
-          ⇒ 显式声明本模块自己用到的那个。版本由 parent 链下发(实测 2.25.4),不写死。
-          只声明 api 不声明 core: 本仓是库不是应用, 实现由宿主的 log4j2 配置侧供给,
-          与 z-cache/z-cache-server 的做法一致。
-        -->
-        <dependency>
-            <groupId>org.apache.logging.log4j</groupId>
-            <artifactId>log4j-api</artifactId>
-        </dependency>
-
         <!-- 装配要扫到 JsonRpcController, 它的签名里有 servlet 类型; 运行时由容器提供 -->
         <dependency>
             <groupId>jakarta.servlet</groupId>
             <artifactId>jakarta.servlet-api</artifactId>
             <scope>provided</scope>
         </dependency>
-
-        <!-- 2026-10-09: bridge/McpToolRegistryBindConfig 改成反射调 z-agent-center 的
-             ToolRegistry (Class.forName("com.zifang.z.agent.center.core.agent.tool.ToolRegistry")),
-             本模块零 z-agent-center-core 依赖。原因 (旧版本 1.0.0-SNAPSHOT provided):
-               · SNAPSHOT 永远 404, 本仓 publish 不出去 (Central 拒收);
-               · provided 强迫下游必须把 z-agent-center-core 写进自己 DM, 库件越权;
-               · 该绑定 opt-in (宿主有 agent-center 时才生效), 不该硬绑版本号。
-             行为不变: @ConditionalOnClass(name=...) 守一道, 缺类时空转, 同时 bind() 里
-             Class.forName 失败二次防护。详见 bridge 类的 Javadoc §2026-10-09。 -->
 
 
         <!--
@@ -156,29 +125,10 @@
              （z-boot-dependencies/pom.xml:500-510）⇒ 迁移后 logback 不再随 test 域的 starter-web 进来。
              src/main 现读 0 处 logback，但 3 个测试类（ServerSideLogCapture 那一族，15 处引用）把尺架在
              logback 的 LoggerContext 上 ⇒ 按 test 域复原，版本由父链下发（1.2.12，与基线同值）。
-             jul-to-slf4j / log4j-to-slf4j 不复原：src/main 0 处 java.util.logging。
-             ⚠ 这句原来写的是"全仓 0 处 java.util.logging、0 处 log4j"，后半个"0 处 log4j"是错的：
-             bridge/McpToolRegistryBindConfig 用的就是 org.apache.logging.log4j 的 LogManager/Logger
-             （2026-10-04 更正，见上面那条 log4j-api 声明）。结论不变——两座桥仍不复原，
-             因为 src/main 只用 log4j 的 API，不经 jul/slf4j 桥。 -->
+             jul-to-slf4j / log4j-to-slf4j 不复原：src/main 0 处 java.util.logging、0 处 log4j。 -->
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
-            <scope>test</scope>
-        </dependency>
-
-        <!-- 反射路径双向验证：bridge 的反射代码要调 z-agent-center-core 的 ToolRegistry,
-             所以 test scope 里把 z-agent-center-core 列上, 让 McpToolRegistryBindConfigTest
-             能走「class 在 classpath」的真路径（反射 + @ConditionalOnClass 双绿）,
-             也能在没有 z-agent-center-core 的常规下游环境里走「缺类空转」路径。
-             版本 1.0.0 = z-agent 独立仓首发的迁移版本线（原先钉的 1.0.1 是 z-opc 仓的
-             本地面值, Central 上一直是 404 —— 本仓这条 test 依赖在干净 CI 上本就无解,
-             2026-10-18 z-agent 独立成仓后才真正可解析）。写 test scope 严格不污染
-             src/main 的零依赖面。 -->
-        <dependency>
-            <groupId>io.github.yuku123</groupId>
-            <artifactId>z-agent-center-core</artifactId>
-            <version>${z-agent.version}</version>
             <scope>test</scope>
         </dependency>
 

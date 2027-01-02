@@ -39,7 +39,7 @@ z-mcp/
 │                               #   validation（JsonSchemaValidator）
 │                               #   client（ExternalServerManager / McpRemoteClient / 两种出站传输 / Wire）
 │                               #   builtin（BuiltinTools）、properties（McpProperties）、json
-├── z-mcp-starter/               # 自动装配（3 文件）：ZMcpAutoConfiguration + 桥接与别名 Controller
+├── z-mcp-starter/               # 自动装配（15 文件 / 3466 行）：ZMcpAutoConfiguration + McpAliasController 等
 ├── z-mcp-admin/                 # 控制面（2 文件）：AdminController + AdminQueryService，只读 JSON 视图
 ├── z-mcp-server/                # 可执行进程（5 文件）：ZMcpServerApplication + hub / text / codec 三种角色
 ├── tools/                       # 仓内脚本（ci-tally.py / readme-sha-audit.py / verify_central.sh 等）
@@ -158,10 +158,10 @@ com.zifang.z.mcp
 │                   #   protocol / controller / session / security / registry / validation /
 │                   #   client / builtin / properties / json
 ├── starter/        # z-mcp-starter：autoconfig（ZMcpAutoConfiguration）+
-│                   #   bridge（McpToolRegistryBindConfig 工具注册绑定 + McpAliasController 别名）
+│                   #   bridge（McpAliasController 前端别名 Controller）
 ├── admin/          # z-mcp-admin：controller（AdminController）+ service（AdminQueryService）
 └── server/         # z-mcp-server：ZMcpServerApplication + role/{HubTools,TextTools,CodecTools,ToolArgs}
 ```
 
 **规模（`src/main/java` 实测）：** core 15 文件 / 6528 行，api 10 文件 / 933 行，
-server 5 文件 / 498 行，starter 3 文件 / 404 行，admin 2 文件 / 197 行。
+server 5 文件 / 498 行，starter 15 文件 / 3466 行，admin 2 文件 / 197 行。

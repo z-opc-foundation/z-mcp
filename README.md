@@ -524,9 +524,10 @@ jar 插件根本不发这个头，那条判据恒为 `null`，线上版本永远
 
 ## 🔗 与 agent 族的分层关系
 
-实测两侧**都没有**依赖：
+实测两侧**都没有**依赖（绑定方向固定为 agent → mcp）：
 
-* 本仓五份 POM 里没有任何 `z-agent-kernel*` 依赖，`src/main/java` 里没有一处 `com.zifang.z.agent` import。
+* 本仓五份 POM 里没有任何 `z-agent*` 依赖（含 test scope），`src/main/java` 里没有一处 `com.zifang.z.agent` 引用；
+  宿主侧 `z-agent-core` 负责把 `McpRegistry` 绑进自己的 `ToolRegistry`。
   根 POM 把这条写成原则：基建模块不能反向依赖应用层（0.1.x 那四枚 kernel 依赖无人 import）。
 * `z-agent-kernel:z-agent-kernel-mcp` 是一份**零依赖 SPI**（POM 里只有 test 作用域的 junit），
   声明 `McpClient` / `McpTransport` / `StdioMcpTransport`；它自己的 javadoc 写着"实现方: z-mcp"，
