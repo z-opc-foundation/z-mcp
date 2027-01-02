@@ -524,24 +524,26 @@ jar 插件根本不发这个头，那条判据恒为 `null`，线上版本永远
 
 ## 🔗 与 agent 族的分层关系
 
-实测两侧**都没有**依赖（绑定方向固定为 agent → mcp）：
+实测两侧**都没有** Maven / 源码依赖（集成方向固定为 agent → mcp）：
 
-* 本仓五份 POM 里没有任何 `z-agent*` 依赖（含 test scope），`src/main/java` 里没有一处 `com.zifang.z.agent` 引用；
-  宿主侧 `z-agent-core` 负责把 `McpRegistry` 绑进自己的 `ToolRegistry`。
-  根 POM 把这条写成原则：基建模块不能反向依赖应用层（0.1.x 那四枚 kernel 依赖无人 import）。
-* `z-agent-kernel:z-agent-kernel-mcp` 是一份**零依赖 SPI**（POM 里只有 test 作用域的 junit），
-  声明 `McpClient` / `McpTransport` / `StdioMcpTransport`；它自己的 javadoc 写着"实现方: z-mcp"，
-  `<description>` 写着 `interface McpClient (0 实现, 实现方 z-mcp)`。
+* 本仓五份 POM 里没有任何 `z-agent*` 依赖（含 test scope），`src/main/java` 里没有一处 `com.zifang.z.agent` 引用。
+  根 POM 把这条写成原则：基建模块不能反向依赖应用层。
+* 宿主侧 `z-agent-core` 通过 `provided` 依赖（`z-mcp-api` + `z-mcp-core`）在可选条件装配里把宿主的
+  `McpRegistry` 绑定进 kernel 的 `ToolRegistry`；本仓不需要知道 z-agent 的存在。
+* `z-agent-kernel:z-agent-kernel-mcp` 是**独立模块**，POM 带 `z-util-parser-json` / `z-util-core` 编译依赖，
+  提供 `McpClient` / `McpTransport` SPI 以及 `HttpMcpClient` / `HttpMcpTransport` / `StdioMcpTransport`
+  实现，协议面对齐本仓的 `/mcp`，但本仓**不实现**这个 SPI（本仓的 `McpRemoteClient` / `JsonRpcExchange`
+  是服务端出站聚合自己的客户端抽象）。
 
-所以当前的关系是：**kernel-mcp 那侧点名 z-mcp 为实现方的意图存在，但本仓并未实现那个接口，
-两侧之间没有 Maven 也没有源码依赖**。`z-mcp-core` 的 `McpRemoteClient` / `JsonRpcExchange`
-是自己的一套客户端抽象，不是 kernel SPI 的实现。谁并到谁（kernel 侧改吃 z-mcp，还是 z-mcp 反向实现
-SPI）是跨仓的架构决定，不在本仓能自己动的范围里。
+所以两者的关系是**职责不同、互不依赖**：`z-agent-core` 做的是宿主进程内 `McpRegistry` → kernel `ToolRegistry`
+的工具桥接；`z-agent-kernel-mcp` 做的是远程 MCP server 的客户端 SPI/传输，消费者是 `z-team` / `z-llm-bot`
+等上层，而不是 z-mcp。
 
-本仓**确实**已经有下游消费者（上一版 README 记的还是旧账，本次纠正）：
+本仓的下游消费者包括：
 
-* `z-boot-parent` 的 `<z-mcp.version>` 现钉 `0.2.1`，受管五枚 `z-mcp-*` 坐标；
+* `z-boot-parent:1.2.6` 的 `<z-mcp.version>` 现钉 `1.1.1`，受管 `z-mcp-api` / `z-mcp-core` / `z-mcp-starter` 等坐标；
 * `z-boot/z-boot-integration-starters/z-boot-mcp-starter` 直接依赖 `z-mcp-starter`；
+* `z-agent` 根 POM DM 钉 `z-mcp.version=1.1.3`（`z-agent-core` 以 provided 依赖 `z-mcp-api` / `z-mcp-core`，并随 `z-memory` 传递消费 `z-mcp-starter`）；
 * ✅ 2026-10-05 已补回本仓的闸门：`bash tools/verify_central.sh`（本仓脚本目录是
   `tools/`，不是各仓通行的 `_doc/003_script`；也没跟着铺 `deploy_maven_center.sh`，
   那套 central profile 是 z-camuda 等仓才有的）。它验本仓 6 个构件在 Central 上

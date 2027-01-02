@@ -15,7 +15,7 @@
         依赖面刻意收在 Spring Boot 2.7 + Jackson + SLF4J:
         - 不用官方 MCP Java SDK —— 它要求 Java 17 + Reactor, 本仓编译目标是 Java 8
         - 零 z-agent 依赖(含 test scope) —— 基建模块不能反向依赖应用层;
-          宿主侧 z-agent 自己负责把 McpRegistry 接进它的 ToolRegistry
+          宿主侧 z-agent 以 provided 依赖可选地把 McpRegistry 接进 kernel 的 ToolRegistry
     -->
 
     <!-- 消费入口统一走 z-boot-parent（1.0.19 起全组织口径）：它继承第三方地板
