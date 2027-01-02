@@ -249,7 +249,7 @@ z-mcp/
 `z-mcp-core` 的依赖面刻意收在 Spring Web + Jackson + SLF4J 三样上，这样它进任何宿主应用
 都不会带来第二套 JSON 库或响应式栈。
 
-本仓没有 `Dockerfile` / `docker-compose*.yml` / `Makefile`（实测目录树），交付物就是 fat jar。
+本仓提供 `deploy/Dockerfile`（构建上下文为仓根，COPY `z-mcp-server/target/z-mcp-server-*.jar`），交付物仍是 fat jar。
 仓里有 `deploy/k8s/` —— 2026-10-22 把线上实况（`kubectl get deploy,svc -o yaml` 的真实导出）
 固化成清单，让集群能从代码复现；**清单只产出、不代跑**，`kubectl apply` 仍要人工确认后执行。
 
